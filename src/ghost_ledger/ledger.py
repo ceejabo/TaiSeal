@@ -17,7 +17,13 @@ from ghost_ledger.models import (
 
 def canonical_json(payload: dict) -> str:
     """Serialize a dictionary deterministically for hashing."""
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=str,
+    )
 
 
 def compute_record_hash(
@@ -75,6 +81,7 @@ class VerificationLedger:
 
     def __init__(self) -> None:
         self._records: list[AuditRecord] = []
+        self._last_tampered_index: int | None = None
 
     @property
     def records(self) -> list[AuditRecord]:
@@ -98,6 +105,7 @@ class VerificationLedger:
             record_hash=record_hash,
         )
         self._records.append(record)
+        self._last_tampered_index = None
         return record
 
     def evaluate_gates(self, gates: Iterable[EnvelopeGate]) -> tuple[GateStatus, list[GateEvaluation]]:
@@ -130,13 +138,44 @@ class VerificationLedger:
         return overall, evaluations
 
     def verify_chain(self) -> bool:
-        """Recompute hashes across the chain to verify integrity."""
+        """Replay the chain and report whether every record is intact."""
         expected_prev = "GENESIS"
         for idx, rec in enumerate(self._records):
             if rec.step_index != idx or rec.prev_hash != expected_prev:
+                self._last_tampered_index = idx
                 return False
             recomputed = compute_record_hash(rec.step_index, rec.event_type, rec.payload, rec.prev_hash)
             if recomputed != rec.record_hash:
+                self._last_tampered_index = idx
                 return False
             expected_prev = rec.record_hash
+        self._last_tampered_index = None
         return True
+
+    @property
+    def tampered_index(self) -> int | None:
+        """Index of the first record that fails replay, or None when the chain is valid."""
+        return self._last_tampered_index
+
+    def verify_chain_at_index(self) -> int | None:
+        """Replay the chain and return the first tampered index, or None if valid."""
+        if self.verify_chain():
+            return None
+        return self._last_tampered_index
+
+    def to_json(self) -> str:
+        """Export the ledger as canonical JSON."""
+        export = {
+            "head_hash": self.head_hash,
+            "records": [
+                {
+                    "step_index": record.step_index,
+                    "event_type": record.event_type,
+                    "payload": record.payload,
+                    "prev_hash": record.prev_hash,
+                    "record_hash": record.record_hash,
+                }
+                for record in self._records
+            ],
+        }
+        return canonical_json(export)

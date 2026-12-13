@@ -1,11 +1,14 @@
 # deterministic-ledger-v1
 
-A lightweight, offline Python verification kernel for tracking claim provenance (`VERIFIED` vs. `ASSUMED`), evaluating non-compensatory safety/envelope gates, checking conservation residuals, and recording tamper-evident hash chains.
+`deterministic-ledger-v1` is a lightweight, offline verification harness for deterministic state promotion and tamper-evident resource accounting in cyber-physical and AI-assisted systems.
 
-## Scope & Non-Goals
+It provides three fail-closed systems-engineering gates:
 
-- **What it does:** Validates numeric inputs fail-closed, enforces explicit pass/fail thresholds without score averaging, checks conservation residuals, and generates SHA-256 hash-chained audit logs.
-- **What it does not do:** It is not a physics solver, flight controller, or certification authority. Passing a software gate only confirms the supplied numbers satisfied the stated rule.
+- **Numeric validation:** Rejects non-finite values, negative constraints, and invalid numeric types before state or resource values enter the ledger.
+- **Non-compensatory conservation:** Evaluates each envelope and conservation constraint independently, so strong margin in one parameter cannot compensate for a violation in another.
+- **Cryptographic audit trail:** Records accepted and rejected transitions in a sequential SHA-256 hash chain that supports post-hoc replay and tamper detection.
+
+The package does not solve physical models or act as a controller. It verifies that supplied values satisfy explicit, deterministic rules and preserves an auditable decision record.
 
 ## Quickstart
 

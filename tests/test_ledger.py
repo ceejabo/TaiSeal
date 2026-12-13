@@ -1,8 +1,10 @@
 import math
+import json
 import pytest
 
 from ghost_ledger.ledger import (
     VerificationLedger,
+    canonical_json,
     evaluate_conservation_residual,
 )
 from ghost_ledger.models import (
@@ -73,3 +75,31 @@ def test_conservation_residual_and_tamper_detection() -> None:
     # Mutate a stored record payload and confirm chain verification catches it
     ledger._records[0].payload["mode"] = "tampered"
     assert ledger.verify_chain() is False
+    assert ledger.tampered_index == 0
+    assert ledger.verify_chain_at_index() == 0
+
+
+def test_valid_chain_replay_and_altered_record_index() -> None:
+    ledger = VerificationLedger()
+    ledger.append_event("INIT", {"mode": "offline"})
+    ledger.append_event("CHECK", {"passed": True})
+    ledger.append_event("COMMIT", {"state": "promoted"})
+
+    assert ledger.verify_chain() is True
+    assert ledger.tampered_index is None
+    assert ledger.verify_chain_at_index() is None
+
+    ledger.records[1].payload["passed"] = False
+    assert ledger.verify_chain() is False
+    assert ledger.tampered_index == 1
+    assert ledger.verify_chain_at_index() == 1
+
+
+def test_canonical_json_export_is_deterministic() -> None:
+    ledger = VerificationLedger()
+    ledger.append_event("CHECK", {"beta": 2, "alpha": 1})
+
+    exported = ledger.to_json()
+    parsed = json.loads(exported)
+    assert parsed["records"][0]["payload"] == {"alpha": 1, "beta": 2}
+    assert exported == canonical_json(parsed)

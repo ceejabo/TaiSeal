@@ -71,6 +71,7 @@ def main() -> None:
 
     chain_ok = ledger.verify_chain()
     print(f"Audit Chain Valid: {chain_ok} (records={len(ledger.records)}, head={ledger.head_hash[:16]}...)")
+    print(ledger.to_json())
 
 
 if __name__ == "__main__":

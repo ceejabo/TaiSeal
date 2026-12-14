@@ -129,6 +129,24 @@ class VerificationLedger:
         )
         return overall, evaluations
 
+    def to_json(self, indent: int | None = 2) -> str:
+        """Export the ledger records and chain metadata as JSON."""
+        data = {
+            "record_count": len(self._records),
+            "head_hash": self.head_hash,
+            "records": [
+                {
+                    "step_index": r.step_index,
+                    "event_type": r.event_type,
+                    "payload": r.payload,
+                    "prev_hash": r.prev_hash,
+                    "record_hash": r.record_hash,
+                }
+                for r in self._records
+            ],
+        }
+        return json.dumps(data, indent=indent, sort_keys=True, default=str)
+
     def verify_chain(self) -> bool:
         """Recompute hashes across the chain to verify integrity."""
         expected_prev = "GENESIS"

@@ -1,4 +1,4 @@
-name: Verification CI
+﻿name: Verification CI
 
 on:
   push:
@@ -31,4 +31,6 @@ jobs:
         run: pytest -v
 
       - name: Run offline envelope demo
+        env:
+          PYTHONPATH: src
         run: python examples/demo_envelope.py

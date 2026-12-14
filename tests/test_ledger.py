@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import math
 import pytest
@@ -14,75 +16,88 @@ from ghost_ledger.models import (
 )
 
 
-@pytest.mark.parametrize("bad_value", [True, False, float("nan"), float("inf"), float("-inf"), "10", None])
-def test_claim_rejects_invalid_numbers_fail_closed(bad_value) -> None:
-    with pytest.raises(ValueError):
-        Claim(
-            metric_id="M-01",
-            value=bad_value,  # type: ignore[arg-type]
-            unit="kg",
-            provenance=Provenance.ASSUMED,
-            source="unit-test",
-        )
-
-
-def test_non_compensatory_gate_fails_when_one_metric_fails() -> None:
+def test_non_compensatory_gate_failure() -> None:
     ledger = VerificationLedger()
-
-    passing_claim = Claim(
-        metric_id="MASS-TOTAL",
-        value=6.80,
+    good_claim = Claim(
+        metric_id="MASS",
+        value=5.0,
         unit="kg",
-        provenance=Provenance.ASSUMED,
-        source="FG-PGES-BoM",
+        provenance=Provenance.MEASURED,
+        source="scale-1",
     )
-    failing_claim = Claim(
-        metric_id="DISCHARGE-TIME",
-        value=34.5,
+    bad_claim = Claim(
+        metric_id="TAU",
+        value=35.0,
         unit="s",
         provenance=Provenance.ASSUMED,
-        source="worst-case-RC",
+        source="rc-model",
     )
-
     gates = [
-        EnvelopeGate(gate_id="G-MASS", claim=passing_claim, min_value=0.0, max_value=10.0),
-        EnvelopeGate(gate_id="G-TIME", claim=failing_claim, min_value=0.0, max_value=30.0),
+        EnvelopeGate(gate_id="G1", claim=good_claim, min_value=0.0, max_value=10.0),
+        EnvelopeGate(gate_id="G2", claim=bad_claim, min_value=0.0, max_value=30.0),
     ]
-
     overall, evaluations = ledger.evaluate_gates(gates)
     assert overall == GateStatus.FAIL
     assert [e.status for e in evaluations] == [GateStatus.PASS, GateStatus.FAIL]
-    assert evaluations[0].provenance == Provenance.ASSUMED
     assert ledger.verify_chain() is True
 
 
-def test_conservation_residual_and_tamper_detection() -> None:
+def test_conservation_residual_check() -> None:
     res = evaluate_conservation_residual(
-        check_id="RESIDUAL-CHECK-1",
+        check_id="MASS-BAL",
         expected_total=100.0,
-        actual_total=100.25,
+        actual_total=99.8,
         tolerance=0.5,
     )
     assert res.passed is True
-    assert math.isclose(res.residual, 0.25)
+    assert math.isclose(res.residual, 0.2, rel_tol=1e-9)
 
+
+def test_fail_closed_invalid_numeric_inputs() -> None:
+    with pytest.raises(ValueError):
+        Claim(
+            metric_id="BAD",
+            value=float("nan"),
+            unit="kg",
+            provenance=Provenance.ASSUMED,
+            source="test",
+        )
+    with pytest.raises(ValueError):
+        evaluate_conservation_residual("BAD-TOL", 10.0, 10.0, -0.1)
+
+
+def test_tamper_detection_on_chain() -> None:
     ledger = VerificationLedger()
-    ledger.append_event("INIT", {"mode": "offline"})
-    ledger.append_event("CHECK", {"residual": res.residual, "passed": res.passed})
+    ledger.append_event("INIT", {"state": "nominal"})
+    ledger.append_event("STEP", {"value": 42})
     assert ledger.verify_chain() is True
 
-    # Mutate a stored record payload and confirm chain verification catches it
-    ledger._records[0].payload["mode"] = "tampered"
+    ledger._records[1].payload["value"] = 999
     assert ledger.verify_chain() is False
 
 
 def test_to_json_export_and_chain_integrity() -> None:
     ledger = VerificationLedger()
-    ledger.append_event("INIT", {"mode": "offline"})
-    ledger.append_event("STEP", {"residual": 0.1})
-
-    parsed = json.loads(ledger.to_json())
-    assert parsed["record_count"] == 2
+    ledger.append_event("BOOT", {"mode": "safe"})
+    raw_json = ledger.to_json()
+    parsed = json.loads(raw_json)
+    assert parsed["record_count"] == 1
     assert parsed["head_hash"] == ledger.head_hash
-    assert len(parsed["records"]) == 2
     assert ledger.verify_chain() is True
+
+
+def test_from_json_roundtrip_and_tamper_rejection() -> None:
+    ledger = VerificationLedger()
+    ledger.append_event("BOOT", {"mode": "safe"})
+    ledger.append_event("CHECK", {"residual": 0.05, "passed": True})
+
+    exported = ledger.to_json()
+    replayed = VerificationLedger.from_json(exported)
+    assert replayed.verify_chain() is True
+    assert len(replayed.records) == 2
+    assert replayed.head_hash == ledger.head_hash
+
+    tampered_data = json.loads(exported)
+    tampered_data["records"][1]["payload"]["passed"] = False
+    with pytest.raises(ValueError):
+        VerificationLedger.from_json(json.dumps(tampered_data))

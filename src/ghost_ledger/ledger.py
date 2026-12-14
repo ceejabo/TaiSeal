@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
-from typing import Iterable
+from typing import Any, Iterable
 
 from ghost_ledger.models import (
     AuditRecord,
@@ -14,8 +14,12 @@ from ghost_ledger.models import (
     require_non_negative_number,
 )
 
+REQUIRED_RECORD_KEYS = frozenset(
+    {"step_index", "event_type", "payload", "prev_hash", "record_hash"}
+)
 
-def canonical_json(payload: dict) -> str:
+
+def canonical_json(payload: dict[str, Any]) -> str:
     """Serialize a dictionary deterministically for hashing."""
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
 
@@ -23,7 +27,7 @@ def canonical_json(payload: dict) -> str:
 def compute_record_hash(
     step_index: int,
     event_type: str,
-    payload: dict,
+    payload: dict[str, Any],
     prev_hash: str,
 ) -> str:
     """Compute a deterministic SHA-256 digest chaining this record to prev_hash."""
@@ -33,8 +37,7 @@ def compute_record_hash(
         "payload": payload,
         "prev_hash": prev_hash,
     }
-    digest = hashlib.sha256(canonical_json(body).encode("utf-8")).hexdigest()
-    return digest
+    return hashlib.sha256(canonical_json(body).encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,7 @@ def evaluate_conservation_residual(
     tolerance: float,
 ) -> ConservationResult:
     """Check |actual_total - expected_total| <= tolerance fail-closed."""
-    if not check_id or not check_id.strip():
+    if not isinstance(check_id, str) or not check_id.strip():
         raise ValueError("check_id must be a non-empty string")
     expected_clean = require_finite_number(expected_total, "expected_total")
     actual_clean = require_finite_number(actual_total, "actual_total")
@@ -67,6 +70,41 @@ def evaluate_conservation_residual(
         residual=residual,
         tolerance=tol_clean,
         passed=passed,
+    )
+
+
+def _parse_audit_record(item: Any) -> AuditRecord:
+    """Validate and construct an AuditRecord from a decoded JSON dictionary."""
+    if not isinstance(item, dict):
+        raise ValueError("Each ledger record must be a JSON object")
+
+    missing_keys = REQUIRED_RECORD_KEYS - set(item.keys())
+    if missing_keys:
+        raise ValueError(f"Record missing required keys: {sorted(missing_keys)}")
+
+    step_index = item["step_index"]
+    if not isinstance(step_index, int) or isinstance(step_index, bool) or step_index < 0:
+        raise ValueError("step_index must be a non-negative integer")
+
+    event_type = item["event_type"]
+    if not isinstance(event_type, str) or not event_type.strip():
+        raise ValueError("event_type must be a non-empty string")
+
+    payload = item["payload"]
+    if not isinstance(payload, dict):
+        raise ValueError("payload must be a JSON object")
+
+    prev_hash = item["prev_hash"]
+    record_hash = item["record_hash"]
+    if not isinstance(prev_hash, str) or not isinstance(record_hash, str):
+        raise ValueError("prev_hash and record_hash must be strings")
+
+    return AuditRecord(
+        step_index=step_index,
+        event_type=event_type,
+        payload=payload,
+        prev_hash=prev_hash,
+        record_hash=record_hash,
     )
 
 
@@ -86,7 +124,12 @@ class VerificationLedger:
             return "GENESIS"
         return self._records[-1].record_hash
 
-    def append_event(self, event_type: str, payload: dict) -> AuditRecord:
+    def append_event(self, event_type: str, payload: dict[str, Any]) -> AuditRecord:
+        if not isinstance(event_type, str) or not event_type.strip():
+            raise ValueError("event_type must be a non-empty string")
+        if not isinstance(payload, dict):
+            raise ValueError("payload must be a dictionary")
+
         step_index = len(self._records)
         prev_hash = self.head_hash
         record_hash = compute_record_hash(step_index, event_type, payload, prev_hash)
@@ -100,7 +143,9 @@ class VerificationLedger:
         self._records.append(record)
         return record
 
-    def evaluate_gates(self, gates: Iterable[EnvelopeGate]) -> tuple[GateStatus, list[GateEvaluation]]:
+    def evaluate_gates(
+        self, gates: Iterable[EnvelopeGate]
+    ) -> tuple[GateStatus, list[GateEvaluation]]:
         """Evaluate all gates non-compensatorily: any FAIL makes overall status FAIL."""
         evaluations: list[GateEvaluation] = []
         overall = GateStatus.PASS
@@ -158,34 +203,15 @@ class VerificationLedger:
         except json.JSONDecodeError as exc:
             raise ValueError("Invalid JSON format") from exc
 
-        if not isinstance(data, dict) or "records" not in data or not isinstance(data["records"], list):
+        if (
+            not isinstance(data, dict)
+            or "records" not in data
+            or not isinstance(data["records"], list)
+        ):
             raise ValueError("Ledger JSON must contain a 'records' list")
 
         ledger = cls()
-        for item in data["records"]:
-            if not isinstance(item, dict):
-                raise ValueError("Each ledger record must be a JSON object")
-            required_keys = {"step_index", "event_type", "payload", "prev_hash", "record_hash"}
-            if not required_keys.issubset(item.keys()):
-                raise ValueError(f"Record missing required keys: {required_keys - set(item.keys())}")
-            if not isinstance(item["step_index"], int) or isinstance(item["step_index"], bool):
-                raise ValueError("step_index must be an integer")
-            if not isinstance(item["event_type"], str) or not item["event_type"].strip():
-                raise ValueError("event_type must be a non-empty string")
-            if not isinstance(item["payload"], dict):
-                raise ValueError("payload must be a JSON object")
-            if not isinstance(item["prev_hash"], str) or not isinstance(item["record_hash"], str):
-                raise ValueError("prev_hash and record_hash must be strings")
-
-            ledger._records.append(
-                AuditRecord(
-                    step_index=item["step_index"],
-                    event_type=item["event_type"],
-                    payload=item["payload"],
-                    prev_hash=item["prev_hash"],
-                    record_hash=item["record_hash"],
-                )
-            )
+        ledger._records = [_parse_audit_record(item) for item in data["records"]]
 
         if "record_count" in data and data["record_count"] != len(ledger._records):
             raise ValueError("record_count mismatch in ledger JSON")
@@ -202,7 +228,9 @@ class VerificationLedger:
         for idx, rec in enumerate(self._records):
             if rec.step_index != idx or rec.prev_hash != expected_prev:
                 return False
-            recomputed = compute_record_hash(rec.step_index, rec.event_type, rec.payload, rec.prev_hash)
+            recomputed = compute_record_hash(
+                rec.step_index, rec.event_type, rec.payload, rec.prev_hash
+            )
             if recomputed != rec.record_hash:
                 return False
             expected_prev = rec.record_hash

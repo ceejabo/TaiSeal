@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 import math
@@ -21,19 +21,19 @@ def test_claim_provenance_and_envelope_boundaries() -> None:
         metric_id="BUS-VOLT",
         value=28.0,
         unit="V",
-        provenance=Provenance.MEASURED,
+        provenance=Provenance.VERIFIED,
         source="telemetry-bus-1",
     )
     gate = EnvelopeGate(gate_id="GATE-VOLT", claim=measured_claim, min_value=24.0, max_value=32.0)
     ev = gate.evaluate()
     assert ev.status == GateStatus.PASS
-    assert ev.provenance == Provenance.MEASURED
+    assert ev.provenance == Provenance.VERIFIED
 
     out_of_bounds_claim = Claim(
         metric_id="TEMP-C",
         value=105.0,
         unit="C",
-        provenance=Provenance.DERIVED,
+        provenance=Provenance.ASSUMED,
         source="thermal-model",
     )
     high_gate = EnvelopeGate(gate_id="GATE-TEMP", claim=out_of_bounds_claim, min_value=-40.0, max_value=85.0)
@@ -46,7 +46,7 @@ def test_non_compensatory_gate_failure() -> None:
         metric_id="MASS",
         value=5.0,
         unit="kg",
-        provenance=Provenance.MEASURED,
+        provenance=Provenance.VERIFIED,
         source="scale-1",
     )
     bad_claim = Claim(
@@ -139,3 +139,4 @@ def test_to_json_and_from_json_roundtrip_and_failures() -> None:
     for bad_raw in ("", "   ", "{not-json", json.dumps({"records": "not-a-list"})):
         with pytest.raises(ValueError):
             VerificationLedger.from_json(bad_raw)
+

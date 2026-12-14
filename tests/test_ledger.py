@@ -1,3 +1,4 @@
+import json
 import math
 import pytest
 
@@ -73,3 +74,15 @@ def test_conservation_residual_and_tamper_detection() -> None:
     # Mutate a stored record payload and confirm chain verification catches it
     ledger._records[0].payload["mode"] = "tampered"
     assert ledger.verify_chain() is False
+
+
+def test_to_json_export_and_chain_integrity() -> None:
+    ledger = VerificationLedger()
+    ledger.append_event("INIT", {"mode": "offline"})
+    ledger.append_event("STEP", {"residual": 0.1})
+
+    parsed = json.loads(ledger.to_json())
+    assert parsed["record_count"] == 2
+    assert parsed["head_hash"] == ledger.head_hash
+    assert len(parsed["records"]) == 2
+    assert ledger.verify_chain() is True

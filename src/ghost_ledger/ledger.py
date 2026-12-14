@@ -147,6 +147,55 @@ class VerificationLedger:
         }
         return json.dumps(data, indent=indent, sort_keys=True, default=str)
 
+    @classmethod
+    def from_json(cls, raw_json: str) -> VerificationLedger:
+        """Reconstruct a VerificationLedger from JSON and fail closed if invalid or tampered."""
+        if not isinstance(raw_json, str) or not raw_json.strip():
+            raise ValueError("raw_json must be a non-empty JSON string")
+
+        try:
+            data = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            raise ValueError("Invalid JSON format") from exc
+
+        if not isinstance(data, dict) or "records" not in data or not isinstance(data["records"], list):
+            raise ValueError("Ledger JSON must contain a 'records' list")
+
+        ledger = cls()
+        for item in data["records"]:
+            if not isinstance(item, dict):
+                raise ValueError("Each ledger record must be a JSON object")
+            required_keys = {"step_index", "event_type", "payload", "prev_hash", "record_hash"}
+            if not required_keys.issubset(item.keys()):
+                raise ValueError(f"Record missing required keys: {required_keys - set(item.keys())}")
+            if not isinstance(item["step_index"], int) or isinstance(item["step_index"], bool):
+                raise ValueError("step_index must be an integer")
+            if not isinstance(item["event_type"], str) or not item["event_type"].strip():
+                raise ValueError("event_type must be a non-empty string")
+            if not isinstance(item["payload"], dict):
+                raise ValueError("payload must be a JSON object")
+            if not isinstance(item["prev_hash"], str) or not isinstance(item["record_hash"], str):
+                raise ValueError("prev_hash and record_hash must be strings")
+
+            ledger._records.append(
+                AuditRecord(
+                    step_index=item["step_index"],
+                    event_type=item["event_type"],
+                    payload=item["payload"],
+                    prev_hash=item["prev_hash"],
+                    record_hash=item["record_hash"],
+                )
+            )
+
+        if "record_count" in data and data["record_count"] != len(ledger._records):
+            raise ValueError("record_count mismatch in ledger JSON")
+        if "head_hash" in data and data["head_hash"] != ledger.head_hash:
+            raise ValueError("head_hash mismatch in ledger JSON")
+        if not ledger.verify_chain():
+            raise ValueError("Ledger chain integrity check failed on replay")
+
+        return ledger
+
     def verify_chain(self) -> bool:
         """Recompute hashes across the chain to verify integrity."""
         expected_prev = "GENESIS"

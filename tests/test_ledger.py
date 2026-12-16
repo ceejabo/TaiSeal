@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import math
@@ -140,3 +140,39 @@ def test_to_json_and_from_json_roundtrip_and_failures() -> None:
         with pytest.raises(ValueError):
             VerificationLedger.from_json(bad_raw)
 
+
+def test_mutually_referential_payload_cycles_in_ledger_chain() -> None:
+    ledger = VerificationLedger()
+    ledger.append_event("INIT", {"state": "nominal"})
+
+    dict_a: dict[str, object] = {"node": "cycle_a"}
+    dict_b: dict[str, object] = {"node": "cycle_b", "parent": dict_a}
+    dict_a["child"] = dict_b
+
+    with pytest.raises(ValueError, match="Circular reference"):
+        ledger.append_event("MUTUAL_DICT_CYCLE", {"cycle": dict_a})
+
+    list_a: list[object] = ["cycle_list_a"]
+    list_b: list[object] = ["cycle_list_b", list_a]
+    list_a.append(list_b)
+
+    with pytest.raises(ValueError, match="Circular reference"):
+        ledger.append_event("MUTUAL_LIST_CYCLE", {"cycle": list_a})
+
+    assert ledger.verify_chain() is True
+
+
+def test_deeply_nested_mixed_invalid_payload_values_in_chain() -> None:
+    ledger = VerificationLedger()
+    ledger.append_event("INIT", {"state": "nominal"})
+
+    nested_bad: dict[str, object] = {
+        "level_1": [
+            {"valid_flag": True, "unserializable_set": {"item"}},
+            [None, {"deeper": [float("nan"), float("inf"), object()]}],
+        ]
+    }
+    ledger.append_event("NESTED_INVALID", nested_bad)
+
+    assert ledger.verify_chain() is True
+    assert isinstance(ledger.to_json(), str)

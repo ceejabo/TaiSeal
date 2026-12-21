@@ -4,3 +4,4 @@
 dist/
 build/
 *.egg-info/
+examples/fault_replay_report.json

@@ -14,3 +14,26 @@ python -m pip install pytest
 pytest
 python examples/demo_envelope.py
 ```
+
+## Benchmarks
+
+Baseline microbenchmarks on Windows (Python 3.14.4, zero external dependencies):
+
+```powershell
+$env:PYTHONPATH="src"; python .\examples\bench_ledger.py
+@'
+
+## Benchmarks
+
+Baseline microbenchmarks on Windows (Python 3.14.4, zero external dependencies):
+
+~~~powershell
+$env:PYTHONPATH="src"; python .\examples\bench_ledger.py
+~~~
+
+| Operation | p50 | p95 | p99 | Mean |
+|---|---:|---:|---:|---:|
+| `canonical_json` | 0.0056 ms | 0.0062 ms | 0.0095 ms | 0.0059 ms |
+| `compute_record_hash` | 0.0100 ms | 0.0112 ms | 0.0200 ms | 0.0105 ms |
+| `conservation_check` | 0.0034 ms | 0.0037 ms | 0.0084 ms | 0.0036 ms |
+| `verify_chain(200)` | 1.7803 ms | 2.6090 ms | 2.7291 ms | 1.8331 ms |

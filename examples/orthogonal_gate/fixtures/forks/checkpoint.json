@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "source_log": "valid_run.jsonl",
+  "anchor_seq": 2,
+  "anchor_hash": "f59ee5cdd26b4f3d8a66f604a45f340ec97ba524119cb10d42099dc0fc379ba0",
+  "body_digest": "f59ee5cdd26b4f3d8a66f604a45f340ec97ba524119cb10d42099dc0fc379ba0"
+}

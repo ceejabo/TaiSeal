@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Check valid receipt log
-        run: python examples/orthogonal_gate/verify.py --log examples/orthogonal_gate/fixtures/valid_run.jsonl
+        run: python examples/orthogonal_gate/verify.py examples/orthogonal_gate/fixtures/valid_run.jsonl
       - name: Check negative tamper fixtures reject
         run: |
           for f in \
@@ -24,7 +24,7 @@ jobs:
             examples/orthogonal_gate/fixtures/tamper_post_abort_exit.jsonl
           do
             set +e
-            python examples/orthogonal_gate/verify.py --log "$f"
+            python examples/orthogonal_gate/verify.py "$f"
             rc=$?
             set -e
             test "$rc" -ne 0

@@ -1,0 +1,41 @@
+{
+  "config": {
+    "trials": 1000,
+    "seed": 20261228,
+    "capture_fov_urad": 15.0,
+    "max_temp_grad_k": 2.0,
+    "max_attest_age_ms": 50.0,
+    "rail_noise_trip_mv": 45.0,
+    "tau_rad_mean_s": 28.0,
+    "tau_rad_std_s": 6.0,
+    "fixed_timer_s": 15.0,
+    "max_safe_wait_s": 60.0
+  },
+  "baseline_summary": {
+    "trials": 1000,
+    "passed": 73,
+    "pass_rate_pct": 7.3,
+    "unsafe_transitions": 927,
+    "fail_closed_holds": 0,
+    "avg_pass_settle_s": 15.0,
+    "failure_breakdown": {
+      "THERMAL_TAIL_FOV_MISS": 851,
+      "LATCH_EMI_GLITCH": 72,
+      "STALE_ATTESTATION_RACE": 4
+    }
+  },
+  "gated_summary": {
+    "trials": 1000,
+    "passed": 829,
+    "pass_rate_pct": 82.9,
+    "unsafe_transitions": 0,
+    "fail_closed_holds": 171,
+    "avg_pass_settle_s": 41.0,
+    "failure_breakdown": {
+      "SAFE_HOLD_THERMAL_TIMEOUT": 59,
+      "SAFE_HOLD_RAIL_GLITCH": 61,
+      "SAFE_HOLD_STALE_ATTEST": 51
+    }
+  },
+  "receipt_sha256": "a89f8f4b32da2546af8ff1588ca72085f18a4d6c71f018a52a0818372580d446"
+}

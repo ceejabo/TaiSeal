@@ -1,4 +1,4 @@
-# deterministic-ledger-v1
+# TaiSeal
 
 Fail-closed receipt chain verification and checkpoint fork checks for `deterministic-ledger-v1`.
 

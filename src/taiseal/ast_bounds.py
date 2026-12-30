@@ -118,9 +118,20 @@ def check_proposal_bounds(
     after_source: str,
     policy: BoundsPolicy,
     envelope_max_nodes: int | None = None,
+    expected_envelope_digest: str | None = None,
+    policy_id: str = "default",
 ) -> BoundsVerdict:
     violations: list[str] = []
     norm_path = _normalize_path(target_path)
+    if expected_envelope_digest is not None:
+        ok_freeze, freeze_err = verify_envelope_freeze(
+            expected_digest=expected_envelope_digest,
+            gate_ceiling=policy.max_node_delta,
+            envelope_claim=envelope_max_nodes,
+            policy_id=policy_id,
+        )
+        if not ok_freeze and freeze_err:
+            violations.append(freeze_err)
 
     # 1. Protected verifier/CI paths are unconditionally denied (including traversal escapes).
     if norm_path.startswith("__ABS__:") or norm_path == ".." or norm_path.startswith("../"):

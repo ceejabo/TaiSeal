@@ -155,3 +155,21 @@ def test_rejects_envelope_freeze_mutation_at_zero_claim():
     )
     assert ok is False
     assert err is not None and err.startswith("ERR_ENVELOPE_FREEZE_MISMATCH:")
+
+def test_rejects_proposal_on_envelope_freeze_mismatch():
+    from taiseal.ast_bounds import compute_envelope_digest
+
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/calc.py"}), max_node_delta=40)
+    frozen_digest = compute_envelope_digest(gate_ceiling=40, envelope_claim=0, policy_id="pol-v0.2.0")
+    verdict = check_proposal_bounds(
+        target_path="app/calc.py",
+        before_source="def f(a,b): return a+b\n",
+        after_source="def f(a,b): return a+b+0\n",
+        policy=policy,
+        envelope_max_nodes=1,
+        expected_envelope_digest=frozen_digest,
+        policy_id="pol-v0.2.0",
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert any(v.startswith("ERR_ENVELOPE_FREEZE_MISMATCH:") for v in verdict.violations)

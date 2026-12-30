@@ -7,6 +7,12 @@ import json
 import re
 from typing import Any
 
+from taiseal.hardening_contract import (
+    QUARANTINE,
+    evaluate_obs_ttl,
+    pre_decode_canonical_gate,
+    require_exact_bytes,
+)
 from taiseal.pre_gate_freeze import FrozenClaim, _make_receipt
 
 BOUNDARY_UNCLOSED = "BOUNDARY_UNCLOSED"
@@ -38,7 +44,14 @@ class BoundaryAttestation:
         raw_canonical_bytes: bytes,
         *,
         prev_receipt_hash: str = "0" * 64,
+        enforce_pre_decode_gate: bool = False,
+        freeze_ts_ms: int | None = None,
+        obs_ts_ms: int | None = None,
+        ttl_ms: int | None = None,
+        max_skew_ms: int = 0,
     ) -> dict[str, str]:
+        exact_raw = require_exact_bytes(raw_canonical_bytes, "raw_canonical_bytes")
+
         observed_claim = claim.verify(prev_receipt_hash=prev_receipt_hash)
         if not hmac.compare_digest(self.claim_digest, observed_claim):
             receipt = _make_receipt(
@@ -58,13 +71,17 @@ class BoundaryAttestation:
                 code=BOUNDARY_UNCLOSED,
                 policy_id=self.policy_id,
                 expected_digest=self.raw_canonical_sha256,
-                observed_digest=hashlib.sha256(raw_canonical_bytes).hexdigest(),
+                observed_digest=hashlib.sha256(exact_raw).hexdigest(),
                 prev_receipt_hash=prev_receipt_hash,
                 detail="missing OS isolation or freeze handle",
             )
             raise BoundaryAttestationError(BOUNDARY_UNCLOSED, "boundary unclosed", receipt)
 
-        observed_raw_sha = hashlib.sha256(raw_canonical_bytes).hexdigest()
+        if enforce_pre_decode_gate:
+            _, observed_raw_sha = pre_decode_canonical_gate(exact_raw)
+        else:
+            observed_raw_sha = hashlib.sha256(exact_raw).hexdigest()
+
         if not hmac.compare_digest(self.raw_canonical_sha256, observed_raw_sha):
             receipt = _make_receipt(
                 status="DENY",
@@ -76,6 +93,24 @@ class BoundaryAttestation:
                 detail="raw canonical byte digest mismatch",
             )
             raise BoundaryAttestationError(ERR_CANONICAL_MISMATCH, "canonical byte mismatch", receipt)
+
+        if freeze_ts_ms is not None or ttl_ms is not None:
+            ttl_verdict = evaluate_obs_ttl(
+                freeze_ts_ms=0 if freeze_ts_ms is None else freeze_ts_ms,
+                obs_ts_ms=obs_ts_ms,
+                ttl_ms=-1 if ttl_ms is None else ttl_ms,
+                max_skew_ms=max_skew_ms,
+            )
+            if ttl_verdict["status"] != "OK":
+                return _make_receipt(
+                    status=QUARANTINE,
+                    code=str(ttl_verdict["reason"]).upper(),
+                    policy_id=self.policy_id,
+                    expected_digest=self.raw_canonical_sha256,
+                    observed_digest=observed_raw_sha,
+                    prev_receipt_hash=prev_receipt_hash,
+                    detail=f"attested:{self.freeze_backend};ttl={ttl_verdict['reason']}",
+                )
 
         return _make_receipt(
             status="OK",
@@ -106,9 +141,8 @@ def attest_boundary(
     boundary_handle: str,
     os_isolated: bool,
 ) -> BoundaryAttestation:
-    if not isinstance(raw_canonical_bytes, (bytes, bytearray)) or isinstance(raw_canonical_bytes, bytearray):
-        raise TypeError("raw_canonical_bytes must be immutable bytes")
-    raw_sha = hashlib.sha256(raw_canonical_bytes).hexdigest()
+    exact_raw = require_exact_bytes(raw_canonical_bytes, "raw_canonical_bytes")
+    raw_sha = hashlib.sha256(exact_raw).hexdigest()
     if not _SHA256_HEX_RE.match(raw_sha):
         raise ValueError("invalid raw sha256")
     return BoundaryAttestation(

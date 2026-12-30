@@ -181,3 +181,37 @@ def check_proposal_bounds(
     if violations:
         return BoundsVerdict(accepted=False, status="REJECT", violations=tuple(violations))
     return BoundsVerdict(accepted=True, status="ACCEPT", violations=())
+
+import hashlib
+import json
+
+
+def compute_envelope_digest(*, gate_ceiling: int, envelope_claim: int | None, policy_id: str) -> str:
+    """Canonical SHA-256 pre-gate digest over ceiling, envelope claim, and policy_id."""
+    payload = json.dumps(
+        {
+            "gate_ceiling": gate_ceiling,
+            "envelope_claim": envelope_claim,
+            "policy_id": policy_id,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def verify_envelope_freeze(
+    *,
+    expected_digest: str,
+    gate_ceiling: int,
+    envelope_claim: int | None,
+    policy_id: str,
+) -> tuple[bool, str | None]:
+    actual = compute_envelope_digest(
+        gate_ceiling=gate_ceiling,
+        envelope_claim=envelope_claim,
+        policy_id=policy_id,
+    )
+    if actual != expected_digest:
+        return False, f"ERR_ENVELOPE_FREEZE_MISMATCH:{actual[:12]}!={expected_digest[:12]}"
+    return True, None

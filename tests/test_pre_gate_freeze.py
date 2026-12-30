@@ -80,3 +80,12 @@ def test_post_freeze_nested_mutation_halts_with_chained_receipt() -> None:
     assert r["expected_digest"] == err.expected_digest
     assert r["observed_digest"] == err.observed_digest
     assert r["receipt_hash"] == _hash_receipt(r)
+
+def test_ingestion_rejects_buffer_and_ctypes_objects() -> None:
+    import ctypes
+
+    buf = bytearray(b"abc")
+    c_val = ctypes.c_int(7)
+    for bad in (buf, memoryview(buf), b"abc", c_val, ctypes.pointer(c_val)):
+        with pytest.raises(ClaimTypeError):
+            freeze_claim({"max_steps": 128}, {"raw": bad}, "policy.v0_2_5")

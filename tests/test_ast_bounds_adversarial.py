@@ -142,3 +142,16 @@ def test_rejects_os_import_and_system_attr():
     assert verdict.status == "REJECT"
     assert "ERR_FORBIDDEN_IMPORT:os" in verdict.violations
     assert "ERR_FORBIDDEN_CALL:system" in verdict.violations
+
+def test_rejects_envelope_freeze_mutation_at_zero_claim():
+    from taiseal.ast_bounds import compute_envelope_digest, verify_envelope_freeze
+
+    digest = compute_envelope_digest(gate_ceiling=40, envelope_claim=0, policy_id="pol-v0.1.9")
+    ok, err = verify_envelope_freeze(
+        expected_digest=digest,
+        gate_ceiling=40,
+        envelope_claim=1,
+        policy_id="pol-v0.1.9",
+    )
+    assert ok is False
+    assert err is not None and err.startswith("ERR_ENVELOPE_FREEZE_MISMATCH:")

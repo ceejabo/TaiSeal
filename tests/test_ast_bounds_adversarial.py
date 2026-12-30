@@ -78,3 +78,28 @@ def test_rejects_syntax_error_fail_closed():
     assert verdict.accepted is False
     assert verdict.status == "REJECT"
     assert any(v.startswith("ERR_INVALID_AST:") for v in verdict.violations)
+
+def test_rejects_dotdot_traversal_to_protected_verifier():
+    policy = BoundsPolicy(allowed_paths=frozenset({"src/../src/taiseal/ast_bounds.py"}))
+    verdict = check_proposal_bounds(
+        target_path="src/../src/taiseal/ast_bounds.py",
+        before_source="X = 1\n",
+        after_source="X = 2\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert "ERR_PROTECTED_PATH:src/taiseal/ast_bounds.py" in verdict.violations
+
+
+def test_rejects_dynamic_resolve_getattr_builtin():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/dyn.py"}))
+    verdict = check_proposal_bounds(
+        target_path="app/dyn.py",
+        before_source="pass\n",
+        after_source="getattr(__builtins__,'eval')('1+1')\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert "ERR_DYNAMIC_RESOLVE:getattr" in verdict.violations

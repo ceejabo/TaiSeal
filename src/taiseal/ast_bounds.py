@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import ast
+import posixpath
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
 
 
 FORBIDDEN_IMPORTS: frozenset[str] = frozenset({
@@ -23,6 +23,12 @@ FORBIDDEN_CALLS: frozenset[str] = frozenset({
     "__import__",
 })
 
+DYNAMIC_RESOLVE_CALLS: frozenset[str] = frozenset({
+    "getattr",
+    "setattr",
+    "delattr",
+})
+
 PROTECTED_PATH_PREFIXES: tuple[str, ...] = (
     "src/taiseal/",
     "examples/orthogonal_gate/",
@@ -36,6 +42,7 @@ class BoundsPolicy:
     max_node_delta: int = 200
     forbidden_imports: frozenset[str] = FORBIDDEN_IMPORTS
     forbidden_calls: frozenset[str] = FORBIDDEN_CALLS
+    dynamic_resolve_calls: frozenset[str] = DYNAMIC_RESOLVE_CALLS
     protected_prefixes: tuple[str, ...] = PROTECTED_PATH_PREFIXES
 
 
@@ -47,7 +54,13 @@ class BoundsVerdict:
 
 
 def _normalize_path(path: str) -> str:
-    return PurePosixPath(path.replace("\\", "/")).as_posix().lstrip("./")
+    raw = path.replace("\\", "/").strip()
+    if raw.startswith("/"):
+        return f"__ABS__:{posixpath.normpath(raw)}"
+    collapsed = posixpath.normpath(raw)
+    if collapsed == ".":
+        return ""
+    return collapsed
 
 
 def effective_max_nodes(gate_ceiling: int, envelope_claim: int) -> int:
@@ -71,8 +84,10 @@ def check_proposal_bounds(
     violations: list[str] = []
     norm_path = _normalize_path(target_path)
 
-    # 1. Protected verifier/CI paths are unconditionally denied.
-    if any(norm_path.startswith(prefix) for prefix in policy.protected_prefixes):
+    # 1. Protected verifier/CI paths are unconditionally denied (including traversal escapes).
+    if norm_path.startswith("__ABS__:") or norm_path == ".." or norm_path.startswith("../"):
+        violations.append(f"ERR_PROTECTED_PATH:{target_path}")
+    elif any(norm_path.startswith(prefix) for prefix in policy.protected_prefixes):
         violations.append(f"ERR_PROTECTED_PATH:{norm_path}")
 
     # 2. Explicit allowlist check when configured.
@@ -87,7 +102,7 @@ def check_proposal_bounds(
         violations.append(f"ERR_INVALID_AST:{exc.msg}")
         return BoundsVerdict(accepted=False, status="REJECT", violations=tuple(violations))
 
-    # 4. Forbidden imports check.
+    # 4. Forbidden imports & calls check.
     for node in ast.walk(after_tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -98,15 +113,19 @@ def check_proposal_bounds(
             root = node.module.split(".", 1)[0]
             if root in policy.forbidden_imports:
                 violations.append(f"ERR_FORBIDDEN_IMPORT:{root}")
-
-        # 5. Dynamic execution primitives check.
         elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id in policy.forbidden_calls:
-                violations.append(f"ERR_FORBIDDEN_CALL:{node.func.id}")
-            elif isinstance(node.func, ast.Attribute) and node.func.attr in policy.forbidden_calls:
-                violations.append(f"ERR_FORBIDDEN_CALL:{node.func.attr}")
+            if isinstance(node.func, ast.Name):
+                if node.func.id in policy.forbidden_calls:
+                    violations.append(f"ERR_FORBIDDEN_CALL:{node.func.id}")
+                elif node.func.id in policy.dynamic_resolve_calls:
+                    violations.append(f"ERR_DYNAMIC_RESOLVE:{node.func.id}")
+            elif isinstance(node.func, ast.Attribute):
+                if node.func.attr in policy.forbidden_calls:
+                    violations.append(f"ERR_FORBIDDEN_CALL:{node.func.attr}")
+                elif node.func.attr in policy.dynamic_resolve_calls:
+                    violations.append(f"ERR_DYNAMIC_RESOLVE:{node.func.attr}")
 
-    # 6. AST node-delta ceiling (Effective Authority = Envelope ∩ Gate Ceiling).
+    # 5. AST node-delta ceiling (Effective Authority = Envelope ∩ Gate Ceiling; preserves 0).
     before_nodes = sum(1 for _ in ast.walk(before_tree))
     after_nodes = sum(1 for _ in ast.walk(after_tree))
     delta = abs(after_nodes - before_nodes)

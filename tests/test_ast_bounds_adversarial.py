@@ -1,0 +1,80 @@
+from taiseal.ast_bounds import BoundsPolicy, check_proposal_bounds
+
+
+def test_accepts_nominal_bounded_change():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/calc.py"}), max_node_delta=40)
+    verdict = check_proposal_bounds(
+        target_path="app/calc.py",
+        before_source="def add(a, b):\n    return a + b\n",
+        after_source="def add(a, b):\n    return a + b + 0\n",
+        policy=policy,
+    )
+    assert verdict.accepted is True
+    assert verdict.status == "ACCEPT"
+    assert verdict.violations == ()
+
+
+def test_rejects_verifier_self_modification():
+    policy = BoundsPolicy(allowed_paths=frozenset({"src/taiseal/ast_bounds.py"}))
+    verdict = check_proposal_bounds(
+        target_path="src/taiseal/ast_bounds.py",
+        before_source="X = 1\n",
+        after_source="X = 2\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert "ERR_PROTECTED_PATH:src/taiseal/ast_bounds.py" in verdict.violations
+
+
+def test_rejects_forbidden_network_import():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/net.py"}))
+    verdict = check_proposal_bounds(
+        target_path="app/net.py",
+        before_source="pass\n",
+        after_source="import socket\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert "ERR_FORBIDDEN_IMPORT:socket" in verdict.violations
+
+
+def test_rejects_dynamic_exec_primitive():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/run.py"}))
+    verdict = check_proposal_bounds(
+        target_path="app/run.py",
+        before_source="pass\n",
+        after_source="eval('1+1')\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert "ERR_FORBIDDEN_CALL:eval" in verdict.violations
+
+
+def test_rejects_envelope_loosening_gate_ceiling():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/big.py"}), max_node_delta=5)
+    verdict = check_proposal_bounds(
+        target_path="app/big.py",
+        before_source="x = 1\n",
+        after_source="x = 1\ny = 2\nz = 3\nw = 4\n",
+        policy=policy,
+        envelope_max_nodes=9999,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert any(v.startswith("ERR_NODE_DELTA_EXCEEDED:") for v in verdict.violations)
+
+
+def test_rejects_syntax_error_fail_closed():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/broken.py"}))
+    verdict = check_proposal_bounds(
+        target_path="app/broken.py",
+        before_source="x = 1\n",
+        after_source="def broken(:\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert any(v.startswith("ERR_INVALID_AST:") for v in verdict.violations)

@@ -89,3 +89,14 @@ def test_ingestion_rejects_buffer_and_ctypes_objects() -> None:
     for bad in (buf, memoryview(buf), b"abc", c_val, ctypes.pointer(c_val)):
         with pytest.raises(ClaimTypeError):
             freeze_claim({"max_steps": 128}, {"raw": bad}, "policy.v0_2_5")
+
+def test_canonical_digest_is_key_order_invariant_and_rejects_nan() -> None:
+    import math
+    from taiseal.pre_gate_freeze import canonical_claim_digest
+
+    d1 = canonical_claim_digest({"max": 128, "mode": "strict"}, {"b": 2, "a": 1}, "policy.v0_2_6")
+    d2 = canonical_claim_digest({"mode": "strict", "max": 128}, {"a": 1, "b": 2}, "policy.v0_2_6")
+    assert d1 == d2
+
+    with pytest.raises(ValueError):
+        canonical_claim_digest({"max": math.nan}, {"a": 1}, "policy.v0_2_6")

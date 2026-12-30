@@ -14,6 +14,7 @@ FORBIDDEN_IMPORTS: frozenset[str] = frozenset({
     "ctypes",
     "shutil",
     "ssl",
+    "os",
 })
 
 FORBIDDEN_CALLS: frozenset[str] = frozenset({
@@ -21,6 +22,19 @@ FORBIDDEN_CALLS: frozenset[str] = frozenset({
     "exec",
     "compile",
     "__import__",
+})
+
+FORBIDDEN_OS_ATTRS: frozenset[str] = frozenset({
+    "system",
+    "popen",
+    "execl",
+    "execle",
+    "execlp",
+    "execlpe",
+    "execv",
+    "execve",
+    "execvp",
+    "execvpe",
 })
 
 DYNAMIC_RESOLVE_CALLS: frozenset[str] = frozenset({
@@ -42,6 +56,7 @@ class BoundsPolicy:
     max_node_delta: int = 200
     forbidden_imports: frozenset[str] = FORBIDDEN_IMPORTS
     forbidden_calls: frozenset[str] = FORBIDDEN_CALLS
+    forbidden_os_attrs: frozenset[str] = FORBIDDEN_OS_ATTRS
     dynamic_resolve_calls: frozenset[str] = DYNAMIC_RESOLVE_CALLS
     protected_prefixes: tuple[str, ...] = PROTECTED_PATH_PREFIXES
 
@@ -63,14 +78,37 @@ def _normalize_path(path: str) -> str:
     return collapsed
 
 
-def effective_max_nodes(gate_ceiling: int, envelope_claim: int) -> int:
-    """Effective authority is always the stricter intersection of gate and envelope."""
+def effective_max_nodes(gate_ceiling: int, envelope_claim: int | None) -> int:
+    """Effective authority is always the stricter intersection of gate and envelope; 0 stays 0."""
+    if envelope_claim is None:
+        return gate_ceiling
     return min(gate_ceiling, envelope_claim)
 
 
 def _count_ast_nodes(source: str) -> int:
     tree = ast.parse(source)
     return sum(1 for _ in ast.walk(tree))
+
+
+def _collect_forbidden_aliases(tree: ast.AST, banned_names: frozenset[str]) -> set[str]:
+    """Track simple Name/Attribute assignments binding forbidden callables to aliases."""
+    aliases: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                val = node.value
+                is_banned = (
+                    (isinstance(val, ast.Name) and (val.id in banned_names or val.id in aliases))
+                    or (isinstance(val, ast.Attribute) and val.attr in banned_names)
+                )
+                if is_banned:
+                    for target in node.targets:
+                        if isinstance(target, ast.Name) and target.id not in aliases:
+                            aliases.add(target.id)
+                            changed = True
+    return aliases
 
 
 def check_proposal_bounds(
@@ -102,7 +140,12 @@ def check_proposal_bounds(
         violations.append(f"ERR_INVALID_AST:{exc.msg}")
         return BoundsVerdict(accepted=False, status="REJECT", violations=tuple(violations))
 
-    # 4. Forbidden imports & calls check.
+    banned_bind_names = policy.forbidden_calls | policy.dynamic_resolve_calls | policy.forbidden_os_attrs
+    forbidden_aliases = _collect_forbidden_aliases(after_tree, banned_bind_names)
+    for alias in sorted(forbidden_aliases):
+        violations.append(f"ERR_FORBIDDEN_BIND:{alias}")
+
+    # 4. Forbidden imports, calls, dynamic resolution, and alias invocations.
     for node in ast.walk(after_tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -119,8 +162,10 @@ def check_proposal_bounds(
                     violations.append(f"ERR_FORBIDDEN_CALL:{node.func.id}")
                 elif node.func.id in policy.dynamic_resolve_calls:
                     violations.append(f"ERR_DYNAMIC_RESOLVE:{node.func.id}")
+                elif node.func.id in forbidden_aliases:
+                    violations.append(f"ERR_FORBIDDEN_BIND:{node.func.id}")
             elif isinstance(node.func, ast.Attribute):
-                if node.func.attr in policy.forbidden_calls:
+                if node.func.attr in policy.forbidden_calls or node.func.attr in policy.forbidden_os_attrs:
                     violations.append(f"ERR_FORBIDDEN_CALL:{node.func.attr}")
                 elif node.func.attr in policy.dynamic_resolve_calls:
                     violations.append(f"ERR_DYNAMIC_RESOLVE:{node.func.attr}")
@@ -129,11 +174,7 @@ def check_proposal_bounds(
     before_nodes = sum(1 for _ in ast.walk(before_tree))
     after_nodes = sum(1 for _ in ast.walk(after_tree))
     delta = abs(after_nodes - before_nodes)
-    ceiling = (
-        policy.max_node_delta
-        if envelope_max_nodes is None
-        else effective_max_nodes(policy.max_node_delta, envelope_max_nodes)
-    )
+    ceiling = effective_max_nodes(policy.max_node_delta, envelope_max_nodes)
     if delta > ceiling:
         violations.append(f"ERR_NODE_DELTA_EXCEEDED:{delta}>{ceiling}")
 

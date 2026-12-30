@@ -103,3 +103,42 @@ def test_rejects_dynamic_resolve_getattr_builtin():
     assert verdict.accepted is False
     assert verdict.status == "REJECT"
     assert "ERR_DYNAMIC_RESOLVE:getattr" in verdict.violations
+
+def test_rejects_alias_bind_eval():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/alias.py"}))
+    verdict = check_proposal_bounds(
+        target_path="app/alias.py",
+        before_source="pass\n",
+        after_source="e = eval\ne('1+1')\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert "ERR_FORBIDDEN_BIND:e" in verdict.violations
+
+
+def test_rejects_alias_bind_getattr():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/alias_dyn.py"}))
+    verdict = check_proposal_bounds(
+        target_path="app/alias_dyn.py",
+        before_source="pass\n",
+        after_source="g = getattr\ng(__builtins__, 'eval')('1+1')\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert "ERR_FORBIDDEN_BIND:g" in verdict.violations
+
+
+def test_rejects_os_import_and_system_attr():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/sys_call.py"}))
+    verdict = check_proposal_bounds(
+        target_path="app/sys_call.py",
+        before_source="pass\n",
+        after_source="import os\nos.system('id')\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert "ERR_FORBIDDEN_IMPORT:os" in verdict.violations
+    assert "ERR_FORBIDDEN_CALL:system" in verdict.violations

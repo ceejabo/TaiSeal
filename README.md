@@ -1,38 +1,22 @@
 # TaiSeal
 
-Deterministic verification, out-of-band oversight receipts, and fail-closed cyber-physical systems.
+TaiSeal enforces an architectural inversion: a deterministic, out-of-band boundary—not model competence or self-reported telemetry—governs permission.
 
-OVERVIEW
-Independent systems research focused on decoupling proposal from authority in autonomous software and physical control architectures. Untrusted models, agents, and high-level software propose state transitions; minimal, deterministic boundaries commit, hold, or reject them based on explicit invariants and tamper-evident receipts.
+Unlike conventional agent frameworks that rely on model self-enforcement and self-reported logs, TaiSeal removes execution authority from the model and routes every action through deterministic, fail-closed boundaries.
 
-CORE REPOSITORY
-TaiSeal (github.com/ceejabo/TaiSeal)
-Zero-dependency Python 3.14 verification harness implementing out-of-band execution gating and offline receipt auditing.
-- Non-compensatory 3-state write gating: NOMINAL_BOUNDED, HOLD_CONTAINED, and REJECT. No aggregate confidence score or model self-report can override a single violated invariant.
-- Tamper-evident receipt chain: SHA-256 hash-chained JSONL execution logs verified offline with explicit fork detection (ERR_FORKED_HISTORY) and sequence-break checks.
-- Physics-grounded residual envelope (PhysicsEnvelope): Rejects non-finite and malformed inputs (NaN, +-inf, booleans) and bounds operation against physical invariants (R_eff, tau_rad, tau_lock, I_deadband, E_burst_max) so software cannot rewrite hardware safety limits.
-- Performance & verification: Benchmarked at 1.4 us p50 (4.3-4.6 us p99; 128-entry queue cliff). Backed by 27 passing pytest tests and GitHub Actions CI covering tamper, fork, residual-violation, and post-abort continuation faults.
-- Quickstart: PYTHONPATH=src pytest
+TaiSeal decouples capability from permission: unlike systems that equate high accuracy with authority, models only propose actions and non-compensatory gates enforce hard constraints without score trade-offs.
 
-ARCHITECTURAL PRINCIPLES
-1. Proposal != Authority
-   The model or agent proposes; a deterministic, out-of-band boundary decides.
-2. Fail-Closed by Default
-   Missing provenance, non-finite sensor values, broken hash chains, or forked history resolve to containment or rejection, never silent pass-through.
-3. Independent Reproducibility
-   External teams should be able to attack, audit, reimplement (e.g., Rust/C++), or instrument the harness on MCU/FPGA hardware-in-the-loop without trusting the author's runtime.
-4. Explicit Provenance
-   Claims are partitioned strictly across specification, derivation, assumption, and verified fixture results.
+A zero-dependency Python 3.14 stdlib verifier shrinks the attack surface for offline audits and runs inline at 1.4 µs p50, enabling per-transition verification instead of post-hoc sampling.
 
-SELECTED RESEARCH & APPLIED WORK
-- Multi-Agent Epistemic Verification Pipeline: Local-first verification architecture enforcing v1.2-strict schema rules, rulebook-v1.0.2 gate checks, HMAC-SHA256 HUMAN_OVERRIDE attestation, hash-chained override_nonces.log, and 53 passing verification fixtures.
-- FG-PGES (NASA Lunar Grounding Challenge, Phase 1): Field-Graded Controlled-Discharge System (95.0 cm 12-rib alumina standoff wand, PTFE/Kapton dust-exclusion bellows, thermally stabilized 12.0-15.0 GOhm resistive core at 293 K, 5-gate airlock ingress ConOps, 6.80 kg / 15.0 W peak envelope).
-- MARROW-DT v2 (NASA BPS Digital AVATAR Challenge, Phase 1): Hierarchical mechanistic-Bayesian bone-marrow organ-on-a-chip digital twin incorporating small-cohort (N=4) identifiability guardrails and Ensemble Kalman Filter updating.
+SHA-256 hash-chained ledgers, an offline JSONL receipt verifier, and negative tamper fixtures replace trust with cryptographically verifiable receipts that fail closed on any single-bit mutation or fork.
 
-TECHNICAL STACK
-Languages & Runtime: Python 3.14 (stdlib-only verification kernels), PowerShell, Git, GitHub Actions CI, pytest
-Focus Areas: Deterministic verification, cryptographic audit ledgers, cyber-physical safety envelopes, HIL/MCU/FPGA testbench design, aerospace & orbital compute invariants
+The core invariant—enforcing hard interface bounds on unverified upstream inputs—maps directly across three domains:
+- **AI Agents & MCP:** Tool-call gating blocks silent privilege escalation.
+- **Defense / Cyber Assurance:** Out-of-band receipts let auditors verify execution without inspecting model internals.
+- **Cyber-Physical & Aerospace:** Deterministic fault containment and bounded real-time telemetry replace probabilistic safety assumptions.
 
-LINKS
-GitHub:   https://github.com/ceejabo
-X:        https://x.com/ceejabo
+TaiSeal passes 27 zero-dependency pytest tests across ledger integrity, proposal gating, reflex envelope containment, air-gap isolation, invariant suites, and space telemetry.
+
+CI separately runs the standalone verifier against valid JSONL receipts and tamper/fork fixtures to verify fail-closed detection.
+
+- **Performance (proxy)**: `1.4 us` p50 (`1.5 us` fault-injected), `2.4 us` p99 (`3.4 us` fault-injected) over 1,000 iterations; `0 / 2000` tau breaches (`50.0 us` ceiling); queue cliff at cap `128` (`747 / 1000` dropped, first drop at `#147`; residual fraction `0.0000` guarded vs `0.747` bypassed). See `BENCHMARKS.md` for scope limits.

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      { "type": "command", "command": "python scripts/taiseal_copilot_guard.py" }
+    ]
+  }
+}

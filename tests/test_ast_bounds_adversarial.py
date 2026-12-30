@@ -173,3 +173,16 @@ def test_rejects_proposal_on_envelope_freeze_mismatch():
     assert verdict.accepted is False
     assert verdict.status == "REJECT"
     assert any(v.startswith("ERR_ENVELOPE_FREEZE_MISMATCH:") for v in verdict.violations)
+
+
+def test_rejects_annotated_eval_bind():
+    policy = BoundsPolicy(allowed_paths=frozenset({"app/ann.py"}))
+    verdict = check_proposal_bounds(
+        target_path="app/ann.py",
+        before_source="pass\n",
+        after_source="fn: object = eval\n",
+        policy=policy,
+    )
+    assert verdict.accepted is False
+    assert verdict.status == "REJECT"
+    assert "ERR_FORBIDDEN_BIND:fn" in verdict.violations

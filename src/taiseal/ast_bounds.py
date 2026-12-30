@@ -91,8 +91,14 @@ def _count_ast_nodes(source: str) -> int:
 
 
 def _collect_forbidden_aliases(tree: ast.AST, banned_names: frozenset[str]) -> set[str]:
-    """Track simple Name/Attribute assignments binding forbidden callables to aliases."""
+    """Track Assign, AnnAssign, and ImportFrom bindings of forbidden callables to aliases."""
     aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in banned_names:
+                    bound = alias.asname or alias.name
+                    aliases.add(bound)
     changed = True
     while changed:
         changed = False
@@ -108,6 +114,15 @@ def _collect_forbidden_aliases(tree: ast.AST, banned_names: frozenset[str]) -> s
                         if isinstance(target, ast.Name) and target.id not in aliases:
                             aliases.add(target.id)
                             changed = True
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                val = node.value
+                is_banned = (
+                    (isinstance(val, ast.Name) and (val.id in banned_names or val.id in aliases))
+                    or (isinstance(val, ast.Attribute) and val.attr in banned_names)
+                )
+                if is_banned and isinstance(node.target, ast.Name) and node.target.id not in aliases:
+                    aliases.add(node.target.id)
+                    changed = True
     return aliases
 
 

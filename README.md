@@ -2,21 +2,18 @@
 
 TaiSeal enforces an architectural inversion: a deterministic, out-of-band boundary—not model competence or self-reported telemetry—governs permission.
 
-Unlike conventional agent frameworks that rely on model self-enforcement and self-reported logs, TaiSeal removes execution authority from the model and routes every action through deterministic, fail-closed boundaries.
+Unlike conventional agent frameworks that rely on model self-enforcement or self-reported logs, TaiSeal removes execution authority from the model and routes every state transition through fail-closed gates. Capability stays separate from permission: models propose actions, and non-compensatory checks enforce hard invariants with no score trade-offs.
 
-TaiSeal decouples capability from permission: unlike systems that equate high accuracy with authority, models only propose actions and non-compensatory gates enforce hard constraints without score trade-offs.
+A zero-dependency Python 3.14 standard-library harness (`pyproject.toml`, `CHANGELOG.md`) shrinks the supply-chain surface for offline audits and air-gapped environments. Accepted transitions append SHA-256 hash-chained receipts, and `examples/offline_verifier` (`verify.py`, `checkpoint.py`, negative tamper fixtures) fails closed on replays, sequence gaps, payload mutations, post-abort continuations, or divergent histories (`ERR_FORKED_HISTORY`, exit `2`).
 
-A zero-dependency Python 3.14 stdlib verifier shrinks the attack surface for offline audits and runs inline at 1.4 µs p50, enabling per-transition verification instead of post-hoc sampling.
-
-SHA-256 hash-chained ledgers, an offline JSONL receipt verifier, and negative tamper fixtures replace trust with cryptographically verifiable receipts that fail closed on any single-bit mutation or fork.
-
-The core invariant—enforcing hard interface bounds on unverified upstream inputs—maps directly across three domains:
+## Domains
 - **AI Agents & MCP:** Tool-call gating blocks silent privilege escalation.
-- **Defense / Cyber Assurance:** Out-of-band receipts let auditors verify execution without inspecting model internals.
-- **Cyber-Physical & Aerospace:** Deterministic fault containment and bounded real-time telemetry replace probabilistic safety assumptions.
+- **Defense / Cyber Assurance:** Out-of-band receipts allow verification without inspecting model internals.
+- **Cyber-Physical & Aerospace:** Deterministic fault containment and bounded telemetry replace probabilistic safety assumptions.
 
-TaiSeal passes 27 zero-dependency pytest tests across ledger integrity, proposal gating, reflex envelope containment, air-gap isolation, invariant suites, and space telemetry.
+## Verification & Benchmarks
+- **Unit suite:** 27 `pytest` tests passing (ledger integrity, proposal gating, reflex envelope containment, air-gap isolation, invariants, and space telemetry).
+- **CI:** Runs `pytest` and the standalone `examples/offline_verifier` checks against valid and tamper/fork fixtures.
+- **Performance (proxy):** `1.4 us` clean / `1.5 us` fault-injected p50 (`2.4 us` / `3.4 us` p99) over 1,000 iterations; `0 / 2000` tau breaches (`50.0 us` ceiling); queue cliff at cap `128` (`747 / 1000` dropped, first drop at `#147`; residual fraction `0.0000` guarded vs `0.747` bypassed). See `BENCHMARKS.md` for scope limits and run variance.
 
-CI separately runs the standalone verifier against valid JSONL receipts and tamper/fork fixtures to verify fail-closed detection.
-
-- **Performance (proxy)**: `1.4 us` p50 (`1.5 us` fault-injected), `2.4 us` p99 (`3.4 us` fault-injected) over 1,000 iterations; `0 / 2000` tau breaches (`50.0 us` ceiling); queue cliff at cap `128` (`747 / 1000` dropped, first drop at `#147`; residual fraction `0.0000` guarded vs `0.747` bypassed). See `BENCHMARKS.md` for scope limits.
+Local checkpoints do not confer external finality without an independent witness, and passing internal verification does not substitute for semantic truth or physical safety qualification.

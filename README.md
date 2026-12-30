@@ -12,7 +12,7 @@ A zero-dependency Python 3.14 standard-library harness (`pyproject.toml`, `CHANG
 - **Cyber-Physical & Aerospace:** Deterministic fault containment and bounded telemetry replace probabilistic safety assumptions.
 
 ## Verification & Benchmarks
-- **Unit suite:** 88 `pytest` tests passing (ledger integrity, proposal gating, reflex envelope containment, air-gap isolation, invariants, and space telemetry).
+- **Unit suite:** 91 `pytest` tests passing (ledger integrity, proposal gating, reflex envelope containment, air-gap isolation, invariants, and space telemetry).
 - **CI:** Runs `pytest` and the standalone `examples/offline_verifier` checks against valid and tamper/fork fixtures.
 - **Performance (proxy):** `1.4 us` clean / `1.5 us` fault-injected p50 (`2.4 us` / `3.4 us` p99) over 1,000 iterations; `0 / 2000` tau breaches (`50.0 us` ceiling); queue cliff at cap `128` (`747 / 1000` dropped, first drop at `#147`; residual fraction `0.0000` guarded vs `0.747` bypassed). See `BENCHMARKS.md` for scope limits and run variance.
 

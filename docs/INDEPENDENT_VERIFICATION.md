@@ -141,9 +141,19 @@ For the commit that adds this script, based on `d117905`, the expected line is:
 SUMMARY_SHA256=ed4a6d740e501a3e402117dcf6786021996c4fa63e9ff0f6b423f0203338fe49
 ```
 
-This hash was computed on Linux. The `reproduce` workflow runs the script on `ubuntu-latest`, `windows-latest`, and `macos-latest`, and a final job fails unless all three summary hashes are identical. Those CI results are the record of whether different machines match; check the workflow run for this commit.
+This hash was computed on Linux. The `reproduce` workflow runs the script on `ubuntu-latest` and `windows-latest` in the required `reproduce` job, and on `macos-latest` in a separate `reproduce-macos` job. The final `compare summary hashes` job checks the results and writes a per-platform table to the run summary, under the policy described below. Those CI results are the record of which machines were checked and whether they match; check the workflow run for this commit.
 
-The hash changes whenever the spec, any fixture, a verifier verdict, the pytest count, or the cross-check result changes. A change to the test count, including adding tests, changes it. When that happens, update the value above in the same pull request. CI does not compare against the value written here; it compares the three operating systems with each other.
+The hash changes whenever the spec, any fixture, a verifier verdict, the pytest count, or the cross-check result changes. A change to the test count, including adding tests, changes it. When that happens, update the value above in the same pull request. CI does not compare against the value written here; it compares the available operating system results with each other.
+
+#### CI platform policy
+
+- **Linux and Windows are required.** The comparison fails if either result is missing, if either verification failed, or if their summary hashes differ.
+- **macOS is a separate check.** The `reproduce-macos` job has its own result. If it is cancelled, unavailable, or otherwise ends without uploading a result, the summary marks macOS as `NOT EXECUTED` and the final line says `macOS not executed`. This does not fail the comparison, so a pull request can merge when its required checks pass, but macOS verification remains outstanding. It is never counted as a pass.
+- **A macOS result that exists is still checked.** If the macOS verification failed or its summary hash differs, the comparison fails, just as it would for Linux or Windows.
+- **The summary names only the platforms that were verified.** Each platform is marked `MATCH`, `NOT EXECUTED`, `MISMATCH`, or `FAILED`. When macOS did not run and Linux and Windows match, the final line is `Cross-platform verification: ubuntu, windows (macOS not executed)`.
+- **macOS can be rerun.** Use `gh run rerun <run-id> --failed` to rerun the failed or cancelled jobs, or start the `reproduce` workflow manually with `gh workflow run reproduce.yml --ref <branch>` (a manual run uses the branch's current commit). A rerun or manual dispatch of a different commit does not verify an earlier one.
+
+Before a release or the README claims that reproduction works on macOS, a macOS reproduce run for that commit must have succeeded and produced the matching summary hash. Until then, make no macOS reproduction claim.
 
 ### Line endings
 

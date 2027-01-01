@@ -1,6 +1,6 @@
-# TaiSeal
+﻿# TaiSeal
 
-TaiSeal enforces an architectural inversion: a deterministic, out-of-band boundary—not model competence or self-reported telemetry—governs permission.
+TaiSeal enforces an architectural inversion: a deterministic, out-of-band boundaryâ€”not model competence or self-reported telemetryâ€”governs permission.
 
 Unlike conventional agent frameworks that rely on model self-enforcement or self-reported logs, TaiSeal removes execution authority from the model and routes every state transition through fail-closed gates. Capability stays separate from permission: models propose actions, and non-compensatory checks enforce hard invariants with no score trade-offs.
 

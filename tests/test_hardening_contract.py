@@ -35,3 +35,17 @@ def test_quarantines_missing_or_stale_obs() -> None:
     assert evaluate_obs_ttl(freeze_ts_ms=1000, obs_ts_ms=None, ttl_ms=250)["status"] == QUARANTINE
     assert evaluate_obs_ttl(freeze_ts_ms=1000, obs_ts_ms=500, ttl_ms=250)["status"] == QUARANTINE
     assert evaluate_obs_ttl(freeze_ts_ms=1000, obs_ts_ms=900, ttl_ms=250)["status"] == "OK"
+
+def test_gate_accepts_encoder_output_for_non_ascii():
+    from taiseal.boundary_attestation import canonical_utf8_bytes
+    from taiseal.hardening_contract import pre_decode_canonical_gate
+    raw = canonical_utf8_bytes({"x": "\u0394"})
+    exact, _ = pre_decode_canonical_gate(raw)
+    assert exact == raw
+
+
+def test_gate_rejects_literal_non_ascii_form():
+    import pytest
+    from taiseal.hardening_contract import pre_decode_canonical_gate
+    with pytest.raises(ValueError, match="ERR_CANONICAL_MISMATCH"):
+        pre_decode_canonical_gate('{"x":"\u0394"}'.encode("utf-8"))

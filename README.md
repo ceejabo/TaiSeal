@@ -1,4 +1,4 @@
-﻿# TaiSeal
+# TaiSeal
 
 TaiSeal enforces an architectural inversion: a deterministic, out-of-band boundaryâ€”not model competence or self-reported telemetryâ€”governs permission.
 

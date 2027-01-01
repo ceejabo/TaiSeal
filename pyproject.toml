@@ -18,7 +18,7 @@ pythonpath = ["src"]
 testpaths = ["tests"]
 
 [project.optional-dependencies]
-dev = ["pytest", "mutmut==3.10.0"]
+dev = ["pytest", "mutmut==3.10.0", "hypothesis==6.130.5"]
 
 [tool.mutmut]
 source_paths = ["src/"]

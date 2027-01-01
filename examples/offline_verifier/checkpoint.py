@@ -37,12 +37,20 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     return receipts
 
 
+def _is_strict_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def verify_chain_slice(receipts: list[dict[str, Any]], label: str) -> None:
     """Verify monotonic seq and prev_hash linkage within a receipt slice."""
+    first_seq = receipts[0].get("seq")
+    if not _is_strict_int(first_seq):
+        raise ValueError(f"ERR_BAD_SEQ:{label}:first seq must be strict int, got {first_seq!r}")
     for idx, rec in enumerate(receipts):
-        expected_seq = receipts[0]["seq"] + idx
-        if rec.get("seq") != expected_seq:
-            raise ValueError(f"ERR_BAD_SEQ:{label}:expected {expected_seq}, got {rec.get('seq')}")
+        expected_seq = first_seq + idx
+        seq = rec.get("seq")
+        if not _is_strict_int(seq) or seq != expected_seq:
+            raise ValueError(f"ERR_BAD_SEQ:{label}:expected {expected_seq}, got {seq}")
         if not isinstance(rec.get("hash"), str) or len(rec["hash"]) != 64:
             raise ValueError(f"ERR_HASH_FORMAT:{label}:seq={rec.get('seq')}")
         if idx > 0 and rec.get("prev_hash") != receipts[idx - 1]["hash"]:
@@ -78,13 +86,14 @@ def verify_continuation(checkpoint_path: Path, continuation_path: Path) -> None:
     expected_prev_hash = str(anchor["anchor_hash"])
 
     cont = load_jsonl(continuation_path)
-    if cont[0].get("seq") != expected_seq and _starts_at_or_before(cont[0], anchor_seq):
+    first = cont[0]
+    first_seq = first.get("seq")
+    if (not _is_strict_int(first_seq) or first_seq != expected_seq) and _starts_at_or_before(first, anchor_seq):
         _verify_full_log(anchor, anchor_seq, expected_prev_hash, cont, continuation_path.name)
         return
-    first = cont[0]
-    if first.get("seq") != expected_seq:
+    if not _is_strict_int(first_seq) or first_seq != expected_seq:
         raise ValueError(
-            f"ERR_FORK_SEQ_MISMATCH:expected seq={expected_seq}, got {first.get('seq')}"
+            f"ERR_FORK_SEQ_MISMATCH:expected seq={expected_seq}, got {first_seq}"
         )
     if first.get("prev_hash") != expected_prev_hash:
         raise ValueError(

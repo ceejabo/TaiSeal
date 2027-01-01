@@ -78,6 +78,62 @@ def _normalize_path(path: str) -> str:
     return collapsed
 
 
+def _escaping_forbidden_loads(tree: ast.AST, banned_names: frozenset[str]) -> set[str]:
+    """Forbidden names loaded anywhere except as the callee of a call.
+
+    Covers aliasing through walrus, unpacking, defaults, loop and comprehension
+    targets, with-as, containers, and arguments, whatever the binding form.
+    """
+    callee_ids = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    escaping: set[str] = set()
+    for node in ast.walk(tree):
+        if id(node) in callee_ids:
+            continue
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in banned_names:
+            escaping.add(node.id)
+        elif (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.ctx, ast.Load)
+            and node.attr in banned_names
+        ):
+            escaping.add(node.attr)
+    return escaping
+
+
+NAMESPACE_LOOKUP_CALLS: frozenset[str] = frozenset({"globals", "locals", "vars"})
+BUILTINS_NAMESPACE_NAMES: frozenset[str] = frozenset({"__builtins__", "builtins"})
+
+
+def _namespace_lookup_uses(tree: ast.AST) -> set[str]:
+    """Uses of globals/locals/vars, and subscript or __dict__ access to the builtins namespace."""
+    holders = set(BUILTINS_NAMESPACE_NAMES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "builtins":
+                    holders.add(alias.asname or alias.name)
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            if node.id in NAMESPACE_LOOKUP_CALLS:
+                found.add(node.id)
+        elif isinstance(node, ast.Subscript):
+            base = node.value
+            if isinstance(base, ast.Name) and base.id in holders:
+                found.add(base.id)
+            elif (
+                isinstance(base, ast.Attribute)
+                and base.attr == "__dict__"
+                and isinstance(base.value, ast.Name)
+                and base.value.id in holders
+            ):
+                found.add(base.attr)
+        elif isinstance(node, ast.Attribute) and node.attr == "__dict__":
+            if isinstance(node.value, ast.Name) and node.value.id in holders:
+                found.add(node.attr)
+    return found
+
+
 def effective_max_nodes(gate_ceiling: int, envelope_claim: int | None) -> int:
     """Effective authority is always the stricter intersection of gate and envelope; 0 stays 0."""
     if envelope_claim is None:
@@ -149,9 +205,11 @@ def check_proposal_bounds(
             violations.append(freeze_err)
 
     # 1. Protected verifier/CI paths are unconditionally denied (including traversal escapes).
-    if norm_path.startswith("__ABS__:") or norm_path == ".." or norm_path.startswith("../"):
+    #    Compared case-insensitively: Windows and macOS treat SRC/taiseal as src/taiseal.
+    folded_path = norm_path.casefold()
+    if folded_path.startswith("__abs__:") or folded_path == ".." or folded_path.startswith("../"):
         violations.append(f"ERR_PROTECTED_PATH:{target_path}")
-    elif any(norm_path.startswith(prefix) for prefix in policy.protected_prefixes):
+    elif any(folded_path.startswith(prefix.casefold()) for prefix in policy.protected_prefixes):
         violations.append(f"ERR_PROTECTED_PATH:{norm_path}")
 
     # 2. Explicit allowlist check when configured.
@@ -170,6 +228,12 @@ def check_proposal_bounds(
     forbidden_aliases = _collect_forbidden_aliases(after_tree, banned_bind_names)
     for alias in sorted(forbidden_aliases):
         violations.append(f"ERR_FORBIDDEN_BIND:{alias}")
+
+    # 3b. Any load of a forbidden name that is not the callee of a call lets the value
+    #     escape into a binding, container, default, or argument: reject it.
+    escaping = _escaping_forbidden_loads(after_tree, banned_bind_names) - forbidden_aliases
+    for name in sorted(escaping):
+        violations.append(f"ERR_FORBIDDEN_BIND:{name}")
 
     # 4. Forbidden imports, calls, dynamic resolution, and alias invocations.
     for node in ast.walk(after_tree):
@@ -195,6 +259,10 @@ def check_proposal_bounds(
                     violations.append(f"ERR_FORBIDDEN_CALL:{node.func.attr}")
                 elif node.func.attr in policy.dynamic_resolve_calls:
                     violations.append(f"ERR_DYNAMIC_RESOLVE:{node.func.attr}")
+
+    # 4b. Name-based lookup through globals(), locals(), vars(), or the builtins namespace.
+    for name in sorted(_namespace_lookup_uses(after_tree)):
+        violations.append(f"ERR_DYNAMIC_RESOLVE:{name}")
 
     # 5. AST node-delta ceiling (Effective Authority = Envelope ∩ Gate Ceiling; preserves 0).
     before_nodes = sum(1 for _ in ast.walk(before_tree))

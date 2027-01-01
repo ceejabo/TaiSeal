@@ -3,7 +3,9 @@
 
 Runs both implementations over every fixture in examples/offline_verifier/fixtures
 (both log-mode fixtures and checkpoint/fork fixtures) and fails if verdicts,
-exit codes, or error codes disagree.
+exit codes, or error codes disagree, or if either differs from the result
+listed in docs/CONFORMANCE_SPEC.md section 13. A fixture with no listed
+expectation is reported as a mismatch.
 '''
 
 from __future__ import annotations
@@ -22,8 +24,29 @@ PY_VERIFY = ROOT / "examples" / "offline_verifier" / "verify.py"
 PY_CHECKPOINT = ROOT / "examples" / "offline_verifier" / "checkpoint.py"
 JS_VERIFY = ROOT / "clean_room" / "js" / "verify.mjs"
 
-ERR_CODE_RE = re.compile(r"ERROR_CODE=(ERR_[A-Z0-9_]+)")
-SEQ_CODE_RE = re.compile(r"^(SEQ_\d+_[A-Z0-9_]+):")
+ERR_CODE_RE = re.compile(r"ERROR_CODE=([^\s]+)")
+LOG_CODE_RE = re.compile(r"^([A-Z][A-Z0-9_]*):")
+
+# Expected result per fixture, from docs/CONFORMANCE_SPEC.md section 13: (exit code, code).
+EXPECTED: dict[str, tuple[int, str]] = {
+    "valid_run.jsonl": (0, "PASS"),
+    "tamper_replay.jsonl": (1, "SEQ_3_REPLAY_DETECTED"),
+    "tamper_bad_seq.jsonl": (1, "SEQ_3_BAD_SEQ"),
+    "tamper_input_hash.jsonl": (1, "SEQ_1_HASH_MISMATCH"),
+    "tamper_post_abort_exit.jsonl": (1, "SEQ_2_POST_ABORT_EXIT"),
+    "tamper_bad_sig.jsonl": (1, "SEQ_0_BAD_SIG"),
+    "empty_log.jsonl": (1, "EMPTY_CHAIN"),
+    "bom_valid_run.jsonl": (1, "LINE_0_JSON_ERROR"),
+    "forks/valid_continuation.jsonl": (0, "PASS"),
+    "forks/valid_full_log.jsonl": (0, "PASS"),
+    "forks/tamper_forked_history.jsonl": (2, "ERR_FORKED_HISTORY"),
+    "forks/deep_fork_full_log.jsonl": (2, "ERR_FORKED_HISTORY"),
+    "forks/truncated_before_anchor.jsonl": (2, "ERR_TRUNCATED_LOG"),
+    "forks/reordered_receipts.jsonl": (2, "ERR_BAD_SEQ"),
+    "forks/tamper_continuation_payload.jsonl": (2, "ERR_HASH_MISMATCH"),
+    "forks/empty_log.jsonl": (2, "ERR_EMPTY_LOG"),
+    "forks/bom_valid_full_log.jsonl": (2, "ERR_JSON_DECODE"),
+}
 
 
 def extract_code(mode: str, rc: int, stdout: str, stderr: str) -> str:
@@ -34,7 +57,7 @@ def extract_code(mode: str, rc: int, stdout: str, stderr: str) -> str:
     if m:
         return m.group(1)
     for line in combined.splitlines():
-        m2 = SEQ_CODE_RE.match(line.strip())
+        m2 = LOG_CODE_RE.match(line.strip())
         if m2:
             return m2.group(1)
     return f"FAIL(rc={rc})"
@@ -81,7 +104,7 @@ def main() -> int:
         print("ERROR: no fixtures found.", file=sys.stderr)
         return 2
 
-    rows: list[tuple[str, str, str, str, str]] = []
+    rows: list[tuple[str, str, str, str, str, str]] = []
     mismatches = 0
 
     for rel, mode, py_cmd, js_cmd in cases:
@@ -92,6 +115,13 @@ def main() -> int:
         js_code = extract_code(mode, js_rc, js_out, js_err)
 
         agreed = (py_rc == js_rc) and (py_code == js_code)
+        expected = EXPECTED.get(rel)
+        if expected is None:
+            expected_text = "none"
+            agreed = False
+        else:
+            expected_text = f"rc={expected[0]} {expected[1]}"
+            agreed = agreed and (py_rc, py_code) == expected and (js_rc, js_code) == expected
         if not agreed:
             mismatches += 1
         rows.append((
@@ -99,10 +129,11 @@ def main() -> int:
             mode,
             f"rc={py_rc} {py_code}",
             f"rc={js_rc} {js_code}",
+            expected_text,
             "OK" if agreed else "MISMATCH",
         ))
 
-    headers = ("Fixture", "Mode", "Python", "JS (clean-room)", "Status")
+    headers = ("Fixture", "Mode", "Python", "JS (clean-room)", "Spec expected", "Status")
     widths = [
         max(len(headers[i]), *(len(r[i]) for r in rows))
         for i in range(len(headers))

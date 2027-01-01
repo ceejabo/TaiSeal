@@ -13,11 +13,11 @@ A zero-dependency Python 3.14 standard-library harness (`pyproject.toml`, `CHANG
 
 ## Verification & Benchmarks
 - **Attack demo:** `python examples/attack_demo/demo_mcp_escalation.py` shows an MCP-style tool agent try three privilege escalations that a naive check accepts; TaiSeal rejects each with an exact error code and a hash-chained receipt.
-- **Unit suite:** 241 `pytest` tests passing (ledger integrity, proposal gating, reflex envelope containment, air-gap isolation, invariants, and space telemetry).
+- **Unit suite:** 244 `pytest` tests passing (ledger integrity, proposal gating, reflex envelope containment, air-gap isolation, invariants, and space telemetry).
 - **CI:** Runs `pytest` and the standalone `examples/offline_verifier` checks against valid and tamper/fork fixtures.
 - **Durable replay store:** `taiseal.replay_store.FileReplayStore` keeps consumed parent hashes in an append-only file, so a replay is still rejected after a restart. See [docs/REPLAY_STORE.md](docs/REPLAY_STORE.md).
 - **Mutation testing:** mutmut results for `hardening_contract`, `pre_gate_freeze`, and `gate_envelope` are in [docs/MUTATION.md](docs/MUTATION.md).
-- **Clean-room verifier:** `clean_room/js/verify.mjs` is a zero-dependency JavaScript (Node 18+) verifier built from the spec and fixtures alone; `python clean_room/cross_check.py` confirms it agrees with the Python verifier on all 11 offline fixtures. See [docs/INDEPENDENT_VERIFICATION.md](docs/INDEPENDENT_VERIFICATION.md).
+- **Clean-room verifier:** `clean_room/js/verify.mjs` is a zero-dependency JavaScript (Node 18+) verifier built from the spec and fixtures alone; `python clean_room/cross_check.py` confirms it agrees with the Python verifier on all 17 offline fixtures. See [docs/INDEPENDENT_VERIFICATION.md](docs/INDEPENDENT_VERIFICATION.md).
 - **Performance (proxy):** `1.4 us` clean / `1.5 us` fault-injected p50 (`2.4 us` / `3.4 us` p99) over 1,000 iterations; `0 / 2000` tau breaches (`50.0 us` ceiling); queue cliff at cap `128` (`747 / 1000` dropped, first drop at `#147`; residual fraction `0.0000` guarded vs `0.747` bypassed). See `BENCHMARKS.md` for scope limits and run variance.
 
 Local checkpoints do not confer external finality without an independent witness, and passing internal verification does not substitute for semantic truth or physical safety qualification. See [LIMITATIONS.md](LIMITATIONS.md) for what TaiSeal does not do.

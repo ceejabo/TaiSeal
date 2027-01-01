@@ -18,6 +18,12 @@ Standalone offline verifier (`verify.py`), fixture generator (`generate_fixtures
 | `fixtures/forks/deep_fork_full_log.jsonl` | Full log that diverges before the anchor | Fail (`ERR_FORKED_HISTORY`, exit `2`) |
 | `fixtures/forks/truncated_before_anchor.jsonl` | Full log that ends before the anchor | Fail (`ERR_TRUNCATED_LOG`, exit `2`) |
 | `fixtures/forks/reordered_receipts.jsonl` | Full log with two receipts swapped | Fail (`ERR_BAD_SEQ`, exit `2`) |
+| `fixtures/empty_log.jsonl` | Empty log (0 bytes) | Fail (`EMPTY_CHAIN`, exit `1`, `verify.py`) |
+| `fixtures/bom_valid_run.jsonl` | `valid_run.jsonl` prefixed with a UTF-8 BOM | Fail (`LINE_0_JSON_ERROR`, exit `1`, `verify.py`) |
+| `fixtures/tamper_bad_sig.jsonl` | `valid_run.jsonl` with the first `sig` replaced | Fail (`SEQ_0_BAD_SIG`, exit `1`, `verify.py`) |
+| `fixtures/forks/empty_log.jsonl` | Empty log (0 bytes) | Fail (`ERR_EMPTY_LOG`, exit `2`) |
+| `fixtures/forks/bom_valid_full_log.jsonl` | `valid_full_log.jsonl` prefixed with a UTF-8 BOM | Fail (`ERR_JSON_DECODE`, exit `2`) |
+| `fixtures/forks/tamper_continuation_payload.jsonl` | Continuation with `input_hash` changed and `hash` left as stored | Fail (`ERR_HASH_MISMATCH`, exit `2`) |
 
 ## Trust Boundaries & Non-Goals
 

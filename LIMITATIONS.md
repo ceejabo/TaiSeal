@@ -30,7 +30,7 @@ If a claim is not listed in the threat model or tested in `tests/`, assume TaiSe
 - **CI is Ubuntu-only.** Tests run on `ubuntu-latest` with Python 3.12 and 3.13. Windows is exercised only by the author's local runs; macOS is not tested.
 - **Python version claims differ.** `pyproject.toml` declares `>=3.11`; the README mentions 3.14; CI runs 3.12 and 3.13. 3.11 is not tested in CI.
 - **Mutation testing covers three modules only (#27).** mutmut was run on `hardening_contract`, `pre_gate_freeze`, and `gate_envelope`: 455 of 494 mutants killed, and the 39 survivors are justified as equivalent in `docs/MUTATION.md`. Test strength for the other modules is not measured by mutation. The adversarial suite covers every `ERR_*` code in `src/taiseal` (#26).
-- **No external human review yet (#29).** A clean-room JavaScript verifier (`clean_room/js/verify.mjs`) built from the spec and fixtures agrees with the Python verifier on all 11 offline fixtures (`clean_room/cross_check.py`), but no outside engineer has run or reviewed it yet. See `docs/INDEPENDENT_VERIFICATION.md`.
+- **No external human review yet (#29).** A clean-room JavaScript verifier (`clean_room/js/verify.mjs`) built from the spec and fixtures agrees with the Python verifier on all 17 offline fixtures (`clean_room/cross_check.py`), but no outside engineer has run or reviewed it yet. See `docs/INDEPENDENT_VERIFICATION.md`.
 - **The attack demo uses a private helper.** `examples/attack_demo` imports `_make_receipt`, which is not a stable public API.
 
 ## Reporting

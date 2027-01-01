@@ -40,54 +40,67 @@ To test whether `docs/CONFORMANCE_SPEC.md` and the published fixtures are suffic
 
 Command: `python clean_room/cross_check.py`
 
+The cross-check now compares both implementations with each other and with the expected result in `docs/CONFORMANCE_SPEC.md` section 13. Six fixtures were added after the spec was completed: empty logs, UTF-8 BOM logs, a bad development signature, and a continuation whose payload was changed without updating its hash.
+
 | Fixture | Mode | Python (`verify.py` / `checkpoint.py`) | JS (`clean_room/js/verify.mjs`) | Status |
 | :--- | :--- | :--- | :--- | :--- |
+| `bom_valid_run.jsonl` | log | `rc=1` `LINE_0_JSON_ERROR` | `rc=1` `LINE_0_JSON_ERROR` | OK |
+| `empty_log.jsonl` | log | `rc=1` `EMPTY_CHAIN` | `rc=1` `EMPTY_CHAIN` | OK |
 | `tamper_bad_seq.jsonl` | log | `rc=1` `SEQ_3_BAD_SEQ` | `rc=1` `SEQ_3_BAD_SEQ` | OK |
+| `tamper_bad_sig.jsonl` | log | `rc=1` `SEQ_0_BAD_SIG` | `rc=1` `SEQ_0_BAD_SIG` | OK |
 | `tamper_input_hash.jsonl` | log | `rc=1` `SEQ_1_HASH_MISMATCH` | `rc=1` `SEQ_1_HASH_MISMATCH` | OK |
 | `tamper_post_abort_exit.jsonl` | log | `rc=1` `SEQ_2_POST_ABORT_EXIT` | `rc=1` `SEQ_2_POST_ABORT_EXIT` | OK |
 | `tamper_replay.jsonl` | log | `rc=1` `SEQ_3_REPLAY_DETECTED` | `rc=1` `SEQ_3_REPLAY_DETECTED` | OK |
 | `valid_run.jsonl` | log | `rc=0` `PASS` | `rc=0` `PASS` | OK |
+| `forks/bom_valid_full_log.jsonl` | checkpoint | `rc=2` `ERR_JSON_DECODE` | `rc=2` `ERR_JSON_DECODE` | OK |
 | `forks/deep_fork_full_log.jsonl` | checkpoint | `rc=2` `ERR_FORKED_HISTORY` | `rc=2` `ERR_FORKED_HISTORY` | OK |
+| `forks/empty_log.jsonl` | checkpoint | `rc=2` `ERR_EMPTY_LOG` | `rc=2` `ERR_EMPTY_LOG` | OK |
 | `forks/reordered_receipts.jsonl` | checkpoint | `rc=2` `ERR_BAD_SEQ` | `rc=2` `ERR_BAD_SEQ` | OK |
+| `forks/tamper_continuation_payload.jsonl` | checkpoint | `rc=2` `ERR_HASH_MISMATCH` | `rc=2` `ERR_HASH_MISMATCH` | OK |
 | `forks/tamper_forked_history.jsonl` | checkpoint | `rc=2` `ERR_FORKED_HISTORY` | `rc=2` `ERR_FORKED_HISTORY` | OK |
 | `forks/truncated_before_anchor.jsonl` | checkpoint | `rc=2` `ERR_TRUNCATED_LOG` | `rc=2` `ERR_TRUNCATED_LOG` | OK |
 | `forks/valid_continuation.jsonl` | checkpoint | `rc=0` `PASS` | `rc=0` `PASS` | OK |
 | `forks/valid_full_log.jsonl` | checkpoint | `rc=0` `PASS` | `rc=0` `PASS` | OK |
 
-All 11 published fixtures agree on verdict, exit code, and error code.
+All 17 fixtures agree on verdict, exit code, and error code, and match the spec.
 
-### Synthetic Edge-Case Probes
+### Earlier Synthetic Probes
 
-Beyond the 11 published fixtures, four synthetic inputs were run against both CLIs as black boxes:
+During the clean-room phase, four synthetic inputs were run as black boxes. They are now covered by committed fixtures, except that the checkpoint empty-log disagreement was resolved by the spec:
 
-| Synthetic Input | Mode | Python | JS (clean-room) | Note |
-| :--- | :--- | :--- | :--- | :--- |
-| Continuation with mutated `input_hash` (hash unchanged) | checkpoint | `rc=2` `ERR_HASH_MISMATCH` | `rc=2` `ERR_HASH_MISMATCH` | Agreed |
-| Valid log prefixed with UTF-8 BOM | log | `rc=1` `LINE_0_JSON_ERROR` | `rc=1` `PARSE_ERROR` | Both fail closed (rc=1); error code not specified |
-| Empty file (0 bytes) | log | `rc=1` `EMPTY_CHAIN` | `rc=1` `EMPTY_LOG` | Both fail closed (rc=1); error code not specified |
-| Empty file (0 bytes) | checkpoint | `rc=2` `ERR_EMPTY_LOG` | `rc=2` `ERR_TRUNCATED_LOG` | Disagreement on error code (both exit 2); see Gap 7 below |
-
-The empty-log checkpoint discrepancy was intentionally left unaligned because `ERR_EMPTY_LOG` is not documented in `docs/CONFORMANCE_SPEC.md` or `examples/offline_verifier/README.md`; from the spec alone, an empty log ends before the pinned anchor (`ERR_TRUNCATED_LOG`).
+| Synthetic Input | Earlier result | Now |
+| :--- | :--- | :--- |
+| Continuation with mutated `input_hash` | Both `ERR_HASH_MISMATCH` | `forks/tamper_continuation_payload.jsonl` |
+| Valid log prefixed with UTF-8 BOM | Python `LINE_0_JSON_ERROR`, JS `PARSE_ERROR` | `bom_valid_run.jsonl`; both `LINE_0_JSON_ERROR` |
+| Empty file, log mode | Python `EMPTY_CHAIN`, JS `EMPTY_LOG` | `empty_log.jsonl`; both `EMPTY_CHAIN` |
+| Empty file, checkpoint mode | Python `ERR_EMPTY_LOG`, JS `ERR_TRUNCATED_LOG` | `forks/empty_log.jsonl`; both `ERR_EMPTY_LOG` |
 
 ## Specification Gaps Found
 
-Writing the verifier strictly from `docs/CONFORMANCE_SPEC.md` (18 lines) revealed that the spec alone is not sufficient to implement a compatible verifier without reverse-engineering the fixtures and black-box CLI output. Each gap below is concrete evidence for tightening `docs/CONFORMANCE_SPEC.md`:
+The clean-room phase found that the earlier 18-line `docs/CONFORMANCE_SPEC.md` was not sufficient to implement a compatible verifier. Conformance Spec v1 resolves each gap. After the clean-room phase, the Python sources (`verify.py`, `checkpoint.py`, `generate_fixtures.py`) were read so the spec could match actual behavior.
 
-1. **Receipt JSON schema is omitted.** `CONFORMANCE_SPEC.md` does not define required receipt fields (`seq`, `prev_hash`, `event`, `input_hash`, `state`, `ts`, `hash`, `sig`) or their types. Moreover, the fixtures themselves mix formats: `valid_run.jsonl` uses PascalCase events (`"Admit"`, `"Actuate"`, `"Complete"`), ISO-8601 string `ts`, and post-complete state `"Idle"`, while `forks/valid_continuation.jsonl` uses lowercase events (`"actuate"`, `"complete"`), integer Unix `ts`, and state `"Complete"`.
-2. **Hash preimage and canonicalization are omitted.** The spec does not state that `hash` is `SHA-256` over UTF-8 canonical JSON (lexicographically sorted keys, compact separators `","` and `":"`) of the receipt object with `"hash"` and `"sig"` removed, nor that genesis `prev_hash` is 64 lowercase `"0"` characters.
-3. **Replay rule is underspecified.** `valid_run.jsonl` reuses the same `input_hash` across `Admit`, `Actuate`, and `Complete` within one cycle and passes; `tamper_replay.jsonl` fails only when a later `Admit` reuses that `input_hash`. The spec should state explicitly that replay uniqueness applies to `Admit` events (new admissions), not intra-cycle transitions.
-4. **State machine mismatch.** `CONFORMANCE_SPEC.md` names three gating verdicts (`NOMINAL_BOUNDED`, `HOLD_CONTAINED`, `REJECT`), whereas the offline verifier fixtures use a separate lifecycle state machine (`Idle -> Admitted -> Actuating -> Idle`, plus absorbing `Abort`). The valid `(state, event) -> next_state` table is not documented.
-5. **Signature field (`sig`) semantics are omitted.** Every fixture carries a `"sig"` field (`64-hex` in `valid_run.jsonl`, `"fixture-anchor-sig"` in `forks/*.jsonl`), but the spec never defines how `sig` is generated or whether offline verifiers ignore or validate it.
-6. **Checkpoint schema and dual-mode semantics are omitted from the spec.** `checkpoint.json` (`version`, `source_log`, `anchor_seq`, `anchor_hash`, `body_digest`) and the distinction between post-anchor continuation slices (`first.seq == anchor_seq + 1`) and full-log verification (`first.seq <= anchor_seq`) are not in `docs/CONFORMANCE_SPEC.md`.
-7. **CLI contract, exit codes, and error-code registry are incomplete.** Log mode exits `1` with `SEQ_<n>_<REASON>` on stdout; checkpoint mode exits `2` with `ERROR_CODE=ERR_*` on stderr. Error codes for empty logs (`ERR_EMPTY_LOG` vs `ERR_TRUNCATED_LOG`), BOM/parse failures, and `ERR_HASH_MISMATCH` / `ERR_BAD_SEQ` / `ERR_TRUNCATED_LOG` are not enumerated in `docs/CONFORMANCE_SPEC.md`.
+1. **Receipt JSON schema is omitted.** Resolved by spec sections 3.1, 3.2, and 3.3, which list the fields and types and explain the two fixture dialects.
+2. **Hash preimage and canonicalization are omitted.** Resolved by section 4, including sorted keys, compact separators, `ensure_ascii`, the two preimages (log mode hashes exactly six fields; checkpoint mode hashes every field except `hash` and `sig`), and the genesis `prev_hash`. Section 12 is a worked example.
+3. **Replay rule is underspecified.** Resolved by section 7: only `Admit` events are recorded and checked.
+4. **State machine mismatch.** Resolved by sections 1 and 6: gate verdicts (`NOMINAL_BOUNDED`, `HOLD_CONTAINED`, `REJECT`) are separated from ledger states, and the lifecycle table is given.
+5. **Signature field (`sig`) semantics are omitted.** Resolved by section 8. Correction to the clean-room assumption: log mode does verify `sig`, as an HMAC-SHA256 with the published development key `orthogonal-gate-dev-key-v1`. Checkpoint mode does not verify `sig`. The independent witness remains a stub.
+6. **Checkpoint schema and dual-mode semantics are omitted.** Resolved by section 9.
+7. **CLI contract, exit codes, and error-code registry are incomplete.** Resolved by sections 10 and 11. The empty-log discrepancy is resolved by making `ERR_EMPTY_LOG` normative for checkpoint mode (section 11.2) and `EMPTY_CHAIN` normative for log mode (section 11.1).
 
-### Proposed Spec Additions (for a follow-up PR)
+### Changes to the JavaScript verifier after the spec
 
-Add a **Wire Format & Hashing** section to `docs/CONFORMANCE_SPEC.md` specifying:
-- Canonical JSON encoding (UTF-8 without BOM, sorted keys, compact `,`/`:` separators, finite numbers only).
-- Receipt schema, genesis `prev_hash` (`"0" * 64`), hash preimage (all fields except `hash` and `sig`), and whether `sig` is informational in offline mode.
-- The exact `deterministic-ledger-v1` transition table and the rule that `input_hash` replay checks apply to `Admit` events.
-- The `checkpoint.json` v1 schema, continuation vs. full-log rules, and a complete table of exit codes and `ERR_*` / `SEQ_*` error codes (including `ERR_EMPTY_LOG`).
+Each change follows the completed spec:
+
+- Checkpoint empty log returns `ERR_EMPTY_LOG` (section 11.2).
+- Log-mode empty log returns `EMPTY_CHAIN` (section 11.1).
+- A leading UTF-8 BOM returns `LINE_0_JSON_ERROR` in log mode and `ERR_JSON_DECODE` in checkpoint mode (sections 2 and 11). Node's `JSON.parse` accepts a leading BOM, so the verifier checks for it explicitly.
+- Log mode verifies the development HMAC and reports `SEQ_<n>_BAD_SIG` (section 8).
+- Log mode hashes exactly the six body fields (section 4.2) and uses the check order and code names in section 11.1, including `ILLEGAL_TRANSITION` and `INVALID_STATE`.
+- Checkpoint mode follows section 9: continuation `seq` mismatch is `ERR_FORK_SEQ_MISMATCH`, a broken link inside the log is `ERR_BROKEN_CHAIN`, and the first receipt of a full log is not checked against genesis directly.
+- Canonical JSON escapes non-ASCII characters as Python does (section 4.1).
+- Wrong argument counts in log mode exit 2, as section 10.1 says.
+
+Known limits of the JavaScript canonical form: it reproduces integers within the safe integer range and does not reproduce Python's float formatting. No committed fixture uses floats or integers outside that range.
 
 ## External Run (Pending)
 
@@ -118,8 +131,8 @@ python clean_room/cross_check.py
 ```
 
 **Expected output:**
-- `pytest` passes (241+ tests, 0 failures).
-- `clean_room/cross_check.py` prints `Checked 11 fixtures: 11 agreed, 0 mismatched.` and exits `0`.
+- `pytest` passes (244 tests, 0 failures).
+- `clean_room/cross_check.py` prints `Checked 17 fixtures: 17 agreed, 0 mismatched.` and exits `0`.
 
 ### Report Template
 
@@ -130,7 +143,7 @@ Post your results on [issue #29](https://github.com/ceejabo/TaiSeal/issues/29) (
 - **Date:** <YYYY-MM-DD>
 - **Commit:** <short SHA from git rev-parse --short HEAD>
 - **Environment:** <OS, Python version, Node version>
-- **pytest result:** <e.g. 241 passed>
-- **cross_check.py result:** <e.g. 11 agreed, 0 mismatched, exit 0>
+- **pytest result:** <e.g. 244 passed>
+- **cross_check.py result:** <e.g. 17 agreed, 0 mismatched, exit 0>
 - **Notes / findings:** <any discrepancies, spec ambiguities, or edge cases tried>
 ```

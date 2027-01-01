@@ -195,6 +195,17 @@ def test_attack_err_replay_guard_required() -> None:
     assert exc_info.value.code == "ERR_REPLAY_GUARD_REQUIRED"
 
 
+def test_attack_err_replay_store_corrupt(tmp_path) -> None:
+    '''Attacker truncates the durable replay store to erase a consumed parent.'''
+    from taiseal.replay_store import FileReplayStore, ReplayStoreError
+
+    path = tmp_path / "seen.log"
+    path.write_bytes((GENESIS + chr(10)).encode("ascii")[:-1])
+    with pytest.raises(ReplayStoreError) as exc_info:
+        FileReplayStore(path)
+    assert exc_info.value.code == "ERR_REPLAY_STORE_CORRUPT"
+
+
 # --- AST bounds ------------------------------------------------------------
 
 
@@ -330,6 +341,7 @@ COVERED_CODES: dict[str, tuple[str, ...]] = {
     "ERR_PROTECTED_PATH": ("test_attack_err_protected_path",),
     "ERR_RAW_DECODE": ("test_attack_err_raw_decode",),
     "ERR_REPLAY_GUARD_REQUIRED": ("test_attack_err_replay_guard_required",),
+    "ERR_REPLAY_STORE_CORRUPT": ("test_attack_err_replay_store_corrupt",),
     "ERR_SIDECAR_MISMATCH": ("test_attack_err_sidecar_mismatch",),
     "ERR_STALE_RECEIPT_REPLAY": ("test_attack_err_stale_receipt_replay",),
 }

@@ -14,6 +14,10 @@ Standalone offline verifier (`verify.py`), fixture generator (`generate_fixtures
 | `fixtures/forks/checkpoint.json` | Pinned anchor from `valid_run.jsonl` | Anchor input |
 | `fixtures/forks/valid_continuation.jsonl` | Valid post-anchor slice | Pass (`checkpoint.py verify`) |
 | `fixtures/forks/tamper_forked_history.jsonl` | Divergent chain after anchor | Fail (`ERR_FORKED_HISTORY`, exit `2`) |
+| `fixtures/forks/valid_full_log.jsonl` | Full log that contains the pinned anchor | Pass (`checkpoint.py verify`) |
+| `fixtures/forks/deep_fork_full_log.jsonl` | Full log that diverges before the anchor | Fail (`ERR_FORKED_HISTORY`, exit `2`) |
+| `fixtures/forks/truncated_before_anchor.jsonl` | Full log that ends before the anchor | Fail (`ERR_TRUNCATED_LOG`, exit `2`) |
+| `fixtures/forks/reordered_receipts.jsonl` | Full log with two receipts swapped | Fail (`ERR_BAD_SEQ`, exit `2`) |
 
 ## Trust Boundaries & Non-Goals
 

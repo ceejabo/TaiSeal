@@ -1,4 +1,4 @@
-﻿from taiseal.independent_witness import verify_independent_witness
+from taiseal.independent_witness import verify_independent_witness
 
 def test_unsigned_receipt_rejected():
     assert verify_independent_witness(b"head", None, None) is False

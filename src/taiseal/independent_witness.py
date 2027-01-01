@@ -1,4 +1,4 @@
-﻿"""Independent-witness signature boundary (stub).
+"""Independent-witness signature boundary (stub).
 
 Receipts may be hash-chained for local integrity.
 External finality requires an independent signature over the receipt head.

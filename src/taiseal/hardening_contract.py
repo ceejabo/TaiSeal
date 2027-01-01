@@ -73,7 +73,7 @@ def pre_decode_canonical_gate(raw: Any) -> tuple[bytes, str]:
         parsed,
         sort_keys=True,
         separators=(",", ":"),
-        ensure_ascii=False,
+        ensure_ascii=True,
         allow_nan=False,
     ).encode("utf-8")
     digest = hashlib.sha256(exact).hexdigest()

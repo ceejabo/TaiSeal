@@ -16,6 +16,7 @@ from taiseal.sidecar_policy import BoundSidecarPolicy
 
 ERR_ENVELOPE_BINDING_MISMATCH = "ERR_ENVELOPE_BINDING_MISMATCH"
 ERR_STALE_RECEIPT_REPLAY = "ERR_STALE_RECEIPT_REPLAY"
+ERR_REPLAY_GUARD_REQUIRED = "ERR_REPLAY_GUARD_REQUIRED"
 
 
 class GateEnvelopeError(ValueError):
@@ -36,13 +37,26 @@ class GateEnvelope:
     def verify(
         self,
         *,
+        seen_receipt_hashes: set[str],
         prev_receipt_hash: str = "0" * 64,
-        seen_receipt_hashes: set[str] | None = None,
     ) -> dict[str, str]:
-        if seen_receipt_hashes is not None and prev_receipt_hash in seen_receipt_hashes:
+        """Verify the envelope and consume ``prev_receipt_hash`` exactly once.
+
+        ``seen_receipt_hashes`` is the caller's durable set of parent receipt hashes that
+        have already been extended. It is required: there is no unguarded mode. Reusing a
+        parent (including the genesis hash) is rejected as a replay or fork, while
+        extending a fresh receipt is allowed. The parent is recorded only after every
+        check passes, so a failed verification does not burn it.
+        """
+        if not isinstance(seen_receipt_hashes, set):
+            raise GateEnvelopeError(
+                ERR_REPLAY_GUARD_REQUIRED,
+                f"seen_receipt_hashes must be a set, got {type(seen_receipt_hashes).__name__}",
+            )
+        if prev_receipt_hash in seen_receipt_hashes:
             raise GateEnvelopeError(
                 ERR_STALE_RECEIPT_REPLAY,
-                f"replayed prev_receipt_hash={prev_receipt_hash}",
+                f"parent already extended prev_receipt_hash={prev_receipt_hash}",
             )
 
         claim_digest = self.claim.verify(prev_receipt_hash=prev_receipt_hash)
@@ -82,8 +96,7 @@ class GateEnvelope:
             prev_receipt_hash=prev_receipt_hash,
             detail="gate_envelope_verified",
         )
-        if seen_receipt_hashes is not None:
-            seen_receipt_hashes.add(receipt["receipt_hash"])
+        seen_receipt_hashes.add(prev_receipt_hash)
         return receipt
 
 

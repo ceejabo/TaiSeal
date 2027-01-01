@@ -15,8 +15,8 @@ If a claim is not listed in the threat model or tested in `tests/`, assume TaiSe
 
 - **Local receipts are not external finality.** The SHA-256 receipt chain proves local consistency only. Anyone who controls the whole log can rewrite it from genesis.
 - **The independent witness is a stub.** `verify_independent_witness` always returns `False` until a signature scheme is chosen. No third-party anchoring exists yet.
-- **Replay state is in memory.** `GateEnvelope.verify` requires a `seen_receipt_hashes` set, but persisting it across restarts is the caller's job. After a restart with an empty set, previously consumed parents can be replayed (#28).
-- **Open replay/fork edge cases (#28):** deep forks, reordered parents, and truncated logs are not yet covered by dedicated tests.
+- **Replay state survives restarts only with the file store.** `GateEnvelope.verify` accepts a plain `seen_receipt_hashes` set, which lives in memory: after a restart with an empty set, previously consumed parents can be replayed. `FileReplayStore` (`src/taiseal/replay_store.py`) persists consumed parents to an append-only file and rejects replay after reopening. It is single-writer, has no cross-process lock, and cannot protect against an attacker who deletes or replaces the store file (#28).
+- **Replay and fork edge cases (#28) are covered for the local verifier.** `tests/test_fork_edge_cases.py` covers deep forks, logs truncated before the pinned checkpoint, and reordered receipts or parents. `checkpoint.py verify` accepts a full log as well as a post-anchor continuation: a full log that ends before the anchor fails with `ERR_TRUNCATED_LOG`, and a full log whose receipt at the anchor sequence differs from the anchor fails with `ERR_FORKED_HISTORY`. Checkpoints are still local and are not external finality.
 
 ## Semantics and safety
 

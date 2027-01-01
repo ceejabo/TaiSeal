@@ -47,6 +47,8 @@ def verify_chain_slice(receipts: list[dict[str, Any]], label: str) -> None:
             raise ValueError(f"ERR_HASH_FORMAT:{label}:seq={rec.get('seq')}")
         if idx > 0 and rec.get("prev_hash") != receipts[idx - 1]["hash"]:
             raise ValueError(f"ERR_BROKEN_CHAIN:{label}:seq={rec.get('seq')}")
+        if canonical_receipt_hash(rec) != rec["hash"]:
+            raise ValueError(f"ERR_HASH_MISMATCH:{label}:seq={rec.get('seq')}")
 
 
 def create_checkpoint(log_path: Path, seq: int | None = None) -> dict[str, Any]:
@@ -71,10 +73,14 @@ def create_checkpoint(log_path: Path, seq: int | None = None) -> dict[str, Any]:
 def verify_continuation(checkpoint_path: Path, continuation_path: Path) -> None:
     """Fail-closed check that continuation_path extends the pinned checkpoint."""
     anchor = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-    expected_seq = int(anchor["anchor_seq"]) + 1
+    anchor_seq = int(anchor["anchor_seq"])
+    expected_seq = anchor_seq + 1
     expected_prev_hash = str(anchor["anchor_hash"])
 
     cont = load_jsonl(continuation_path)
+    if cont[0].get("seq") != expected_seq and _starts_at_or_before(cont[0], anchor_seq):
+        _verify_full_log(anchor, anchor_seq, expected_prev_hash, cont, continuation_path.name)
+        return
     first = cont[0]
     if first.get("seq") != expected_seq:
         raise ValueError(
@@ -85,6 +91,43 @@ def verify_continuation(checkpoint_path: Path, continuation_path: Path) -> None:
             f"ERR_FORKED_HISTORY:prev_hash {first.get('prev_hash')} != anchor {expected_prev_hash}"
         )
     verify_chain_slice(cont, continuation_path.name)
+
+
+def _starts_at_or_before(first: dict[str, Any], anchor_seq: int) -> bool:
+    seq = first.get("seq")
+    return isinstance(seq, int) and not isinstance(seq, bool) and seq <= anchor_seq
+
+
+def _verify_full_log(
+    anchor: dict[str, Any],
+    anchor_seq: int,
+    anchor_hash: str,
+    receipts: list[dict[str, Any]],
+    label: str,
+) -> None:
+    """Verify a full log (starting at or before the anchor) against the checkpoint.
+
+    The log must reach the anchor sequence, and the receipt at that sequence must
+    carry the pinned anchor hash. A log that ends before the anchor is truncated.
+    A different hash at the anchor sequence means the history diverged at or
+    before the anchor, however far back the divergence started.
+    """
+    verify_chain_slice(receipts, label)
+    matches = [r for r in receipts if r.get("seq") == anchor_seq]
+    if not matches:
+        if receipts[-1]["seq"] < anchor_seq:
+            raise ValueError(
+                f"ERR_TRUNCATED_LOG:log ends at seq={receipts[-1]['seq']} before pinned anchor seq={anchor_seq}"
+            )
+        raise ValueError(f"ERR_CHECKPOINT_SEQ_MISSING:seq={anchor_seq}")
+    observed = matches[0]["hash"]
+    if observed != anchor_hash:
+        raise ValueError(
+            f"ERR_FORKED_HISTORY:seq={anchor_seq} hash {observed} != anchor {anchor_hash}"
+        )
+    body_digest = anchor.get("body_digest")
+    if body_digest is not None and canonical_receipt_hash(matches[0]) != body_digest:
+        raise ValueError(f"ERR_FORKED_HISTORY:seq={anchor_seq} body digest differs from checkpoint")
 
 
 def _make_receipt(

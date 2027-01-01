@@ -1,0 +1,71 @@
+name: reproduce
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    name: reproduce (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Run reproducible verification (PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File scripts/reproduce.ps1
+      - name: Run reproducible verification (sh)
+        if: runner.os != 'Windows'
+        run: sh scripts/reproduce.sh
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reproduce-${{ matrix.os }}
+          path: reproduce_result.json
+          if-no-files-found: error
+
+  compare:
+    name: compare summary hashes
+    needs: reproduce
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+      - name: Assert all three operating systems produced the same summary hash
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          hashes = {}
+          for os_name in ("ubuntu-latest", "windows-latest", "macos-latest"):
+              path = Path("results") / ("reproduce-" + os_name) / "reproduce_result.json"
+              data = json.loads(path.read_text(encoding="utf-8"))
+              hashes[os_name] = data["summary_sha256"]
+              print(f"{os_name}: {data['summary_sha256']} ok={data['ok']}")
+              if not data["ok"]:
+                  raise SystemExit(f"{os_name} reported a failed verification")
+          if len(set(hashes.values())) != 1:
+              raise SystemExit("summary hashes differ across operating systems")
+          print("All three summary hashes match: " + next(iter(hashes.values())))
+          PY

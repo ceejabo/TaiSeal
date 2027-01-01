@@ -16,3 +16,15 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[project.optional-dependencies]
+dev = ["pytest", "mutmut==3.10.0"]
+
+[tool.mutmut]
+source_paths = ["src/"]
+only_mutate = [
+    "src/taiseal/hardening_contract.py",
+    "src/taiseal/pre_gate_freeze.py",
+    "src/taiseal/gate_envelope.py",
+]
+also_copy = ["examples/", "scripts/", "docs/"]

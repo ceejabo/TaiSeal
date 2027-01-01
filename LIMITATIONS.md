@@ -9,6 +9,7 @@ If a claim is not listed in the threat model or tested in `tests/`, assume TaiSe
 - **`os_isolated` is a claim, not enforcement.** `BoundaryAttestation` checks that the caller set `os_isolated=True`; it does not verify process, container, or MMU isolation.
 - **No in-process FFI protection.** A hostile C extension or ctypes code in the same process can alias memory and bypass freezing. Ingestion rejects buffer and ctypes objects, but real protection needs OS/process isolation.
 - **AST bounds are static.** `ast_bounds` rejects forbidden imports, calls, and path traversal in source it is shown. It does not sandbox execution or catch behaviour assembled at runtime.
+- **AST bounds are a denylist.** `ast_bounds` rejects known forbidden names, imports, and lookup patterns in the source it is shown. It is not a sandbox: novel indirection, string-built names, or lookups it does not recognize may still escape, so it does not prove proposed code is safe.
 
 ## Integrity and finality
 
@@ -28,7 +29,7 @@ If a claim is not listed in the threat model or tested in `tests/`, assume TaiSe
 - **Benchmarks are proxies.** Timings in `BENCHMARKS.md` come from single-machine microbenchmarks and vary between runs.
 - **CI is Ubuntu-only.** Tests run on `ubuntu-latest` with Python 3.12 and 3.13. Windows is exercised only by the author's local runs; macOS is not tested.
 - **Python version claims differ.** `pyproject.toml` declares `>=3.11`; the README mentions 3.14; CI runs 3.12 and 3.13. 3.11 is not tested in CI.
-- **No mutation testing yet (#27)** and **no adversarial case per error code yet (#26)**, so test strength is not measured.
+- **No mutation testing yet (#27)**, so test strength is not measured. The adversarial suite covers every `ERR_*` code in `src/taiseal` (#26).
 - **No independent review yet (#29).** All verification so far was done by the author.
 - **The attack demo uses a private helper.** `examples/attack_demo` imports `_make_receipt`, which is not a stable public API.
 

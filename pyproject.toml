@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "taiseal"
-version = "0.3.1"
+version = "0.4.0"
 description = "Zero-dependency, fail-closed deterministic verification harness with SHA-256 hash-chained receipts and fork detection."
 readme = "README.md"
 requires-python = ">=3.11"

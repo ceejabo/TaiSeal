@@ -2,6 +2,17 @@
 
 All notable changes to TaiSeal. Test counts are from the README at each release.
 
+## v0.4.0 - 2027-01-01
+- Breaking: `GateEnvelope.verify` now requires the keyword-only `seen_receipt_hashes` set. Leaving it out raises `TypeError`, and a non-set raises `ERR_REPLAY_GUARD_REQUIRED`. Each parent receipt can be extended once; reuse raises `ERR_STALE_RECEIPT_REPLAY` (#31).
+- Added: `FileReplayStore`, an append-only, fsync-backed replay store that survives restarts and fails closed on corrupt or torn files with `ERR_REPLAY_STORE_CORRUPT` (#28).
+- Fixed: the offline `checkpoint.py` verifier now recomputes receipt hashes (`ERR_HASH_MISMATCH`), accepts full logs, and reports deep forks as `ERR_FORKED_HISTORY` and logs ending before the anchor as `ERR_TRUNCATED_LOG` (#28).
+- Fixed: `ast_bounds` now rejects aliasing of forbidden names through any binding form, lookups through `globals`, `locals`, `vars` and the builtins namespace, and protected paths written in a different letter case (#34).
+- Added: adversarial suite with one attack test per `ERR_*` code, plus a guard that fails CI when a new code has no attack test (#26).
+- Added: mutation testing with mutmut (dev-only) for the three core gate modules; 455 of 494 mutants killed and 39 justified as equivalent in `docs/MUTATION.md` (#27).
+- Added: clean-room JavaScript verifier and a CI cross-check against the Python verifiers on all 17 fixtures, plus Conformance Spec v1 (#29, external review still pending).
+- Added: MCP privilege-escalation attack-to-rejection demo (#25) and `LIMITATIONS.md` (#30).
+- 244 tests.
+
 ## v0.3.1 - 2027-01-01
 - Fixed: `pre_decode_canonical_gate` now canonicalizes with `ensure_ascii=True`, matching `canonical_utf8_bytes` and the other hashing paths, so the gate no longer rejects the encoder's own output for non-ASCII payloads with `ERR_CANONICAL_MISMATCH`. Existing hashes are unchanged (#22).
 - Added: fail-closed `independent_witness` stub; every receipt head is rejected until a signature scheme is chosen (#23).

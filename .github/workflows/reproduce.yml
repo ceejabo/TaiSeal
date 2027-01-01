@@ -1,0 +1,225 @@
+name: reproduce
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    name: reproduce (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Run reproducible verification (PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File scripts/reproduce.ps1
+      - name: Run reproducible verification (sh)
+        if: runner.os != 'Windows'
+        run: sh scripts/reproduce.sh
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reproduce-${{ matrix.os }}
+          path: reproduce_result.json
+          if-no-files-found: error
+          overwrite: true
+
+  reproduce-macos:
+    # Separate check: a cancelled or failed macOS job must remain visible.
+    name: reproduce (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Run reproducible verification (sh)
+        if: runner.os != 'Windows'
+        run: sh scripts/reproduce.sh
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reproduce-macos-latest
+          path: reproduce_result.json
+          if-no-files-found: error
+          overwrite: true
+
+  compare:
+    name: compare summary hashes
+    needs: [ reproduce, reproduce-macos ]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download available platform results
+        id: download
+        uses: actions/download-artifact@v4
+        with:
+          path: results
+          pattern: reproduce-*
+          merge-multiple: false
+      - name: Compare summary hashes and report platform coverage
+        if: always()
+        shell: bash
+        env:
+          REPRODUCE_RESULT: ${{ needs.reproduce.result }}
+          MACOS_RESULT: ${{ needs.reproduce-macos.result }}
+          DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          root = Path("results")
+          macos_result = os.environ.get("MACOS_RESULT", "") or "unknown"
+          reproduce_result = os.environ.get("REPRODUCE_RESULT", "") or "unknown"
+          download_outcome = os.environ.get("DOWNLOAD_OUTCOME", "") or "unknown"
+
+          errors = []
+          rows = {}
+          hashes = {}
+
+
+          def artifact_dir(platform):
+              return root / ("reproduce-" + platform + "-latest")
+
+
+          def load(platform):
+              path = artifact_dir(platform) / "reproduce_result.json"
+              try:
+                  data = json.loads(path.read_text(encoding="utf-8"))
+              except (OSError, ValueError) as exc:
+                  return None, "missing or unreadable result (" + type(exc).__name__ + ")"
+              if not isinstance(data, dict):
+                  return None, "result is not a JSON object"
+              digest = data.get("summary_sha256")
+              if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                  return None, "result has no valid summary hash"
+              hashes[platform] = digest
+              if data.get("ok") is not True:
+                  return None, "verification reported a failure"
+              return digest, ""
+
+
+          if download_outcome != "success":
+              errors.append("artifact download did not succeed (outcome: " + download_outcome + ")")
+          if reproduce_result != "success":
+              errors.append("required Ubuntu/Windows job did not succeed (job result: " + reproduce_result + ")")
+
+          valid = {}
+          for platform in ("ubuntu", "windows"):
+              digest, problem = load(platform)
+              if digest is None:
+                  rows[platform] = ("FAILED", problem)
+                  errors.append(platform + ": " + problem)
+              else:
+                  valid[platform] = digest
+                  rows[platform] = ("MATCH", "required platform")
+
+          if "ubuntu" in valid and "windows" in valid and valid["ubuntu"] != valid["windows"]:
+              for platform in ("ubuntu", "windows"):
+                  rows[platform] = ("MISMATCH", "Ubuntu and Windows summary hashes differ")
+              errors.append("Ubuntu and Windows summary hashes differ")
+
+          reference = valid.get("ubuntu") or valid.get("windows")
+          mac_note = ""
+
+          if not artifact_dir("macos").exists():
+              mac_note = "macOS not executed"
+              message = "macOS: NOT EXECUTED (job result: " + macos_result + ")"
+              print(message)
+              rows["macos"] = ("NOT EXECUTED", "job result: " + macos_result + "; macOS verification is outstanding")
+              print("::warning::" + message)
+          else:
+              digest, problem = load("macos")
+              if digest is not None and macos_result == "failure":
+                  digest, problem = None, "macOS job failed (job result: failure)"
+              if digest is None:
+                  rows["macos"] = ("FAILED", problem)
+                  errors.append("macos: " + problem)
+                  mac_note = "macOS failed"
+              elif any(digest != value for value in valid.values()):
+                  rows["macos"] = ("MISMATCH", "macOS summary hash differs from a required platform")
+                  errors.append("macOS summary hash differs from a required platform")
+                  mac_note = "macOS mismatch"
+              elif macos_result != "success":
+                  mac_note = "macOS not executed"
+                  message = "macOS: NOT EXECUTED (job result: " + macos_result + ")"
+                  print(message)
+                  rows["macos"] = ("NOT EXECUTED", "job result: " + macos_result + "; macOS verification is outstanding")
+                  print("::warning::" + message)
+              elif reference is None:
+                  rows["macos"] = ("FAILED", "no successful required platform to compare against")
+                  errors.append("macos: no successful required platform to compare against")
+                  mac_note = "macOS failed"
+              else:
+                  rows["macos"] = ("MATCH", "optional platform")
+
+          if errors:
+              verified = "none"
+          else:
+              verified = ", ".join(p for p in ("ubuntu", "windows", "macos") if rows[p][0] == "MATCH")
+
+          final = "Cross-platform verification: " + verified
+          notes = []
+          if errors:
+              notes.append("comparison failed")
+          if mac_note:
+              notes.append(mac_note)
+          if notes:
+              final += " (" + "; ".join(notes) + ")"
+
+          lines = [
+              "### Reproducible verification",
+              "",
+              "| Platform | Requirement | Status | Summary SHA-256 | Details |",
+              "| :--- | :--- | :--- | :--- | :--- |",
+          ]
+          for platform in ("ubuntu", "windows", "macos"):
+              status, details = rows[platform]
+              requirement = "optional for merging" if platform == "macos" else "required"
+              digest = hashes.get(platform, "-")
+              lines.append("| " + " | ".join((platform, requirement, status, digest, details)) + " |")
+          lines.append("")
+          for error in errors:
+              lines.append("- ERROR: " + error)
+          if errors:
+              lines.append("")
+          lines.append(final)
+          report = "\n".join(lines) + "\n"
+          print(report)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(report)
+          if errors:
+              raise SystemExit(1)
+          PY

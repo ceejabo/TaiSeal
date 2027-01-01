@@ -6,3 +6,4 @@ build/
 *.egg-info/
 examples/fault_replay_report.json
 mutants/
+reproduce_result.json

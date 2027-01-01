@@ -102,22 +102,77 @@ Each change follows the completed spec:
 
 Known limits of the JavaScript canonical form: it reproduces integers within the safe integer range and does not reproduce Python's float formatting. No committed fixture uses floats or integers outside that range.
 
+## Reproduce
+
+`scripts/reproduce.py` runs the whole verification from a clean checkout and prints one summary hash. `scripts/reproduce.sh` and `scripts/reproduce.ps1` are thin wrappers around it.
+
+It checks that Python is 3.11 or newer, that Node.js 18 or newer is on PATH, and that pytest is installed. It then:
+
+- hashes the raw bytes of every file under `examples/offline_verifier/fixtures/` and of `docs/CONFORMANCE_SPEC.md`;
+- runs pytest and records the pass, fail, error, and skip counts;
+- runs the Python verifier and the JavaScript verifier on every log fixture, and both checkpoint verifiers on every fixture in `fixtures/forks/`;
+- runs `clean_room/cross_check.py`.
+
+The summary hash is the SHA-256 of a canonical JSON document (sorted keys, compact separators) containing only deterministic fields: the format name `taiseal-reproduce-v1`, the spec hash, the fixture hashes, each fixture's mode, exit code and result code from both verifiers, the pytest counts, and the cross-check counts. Python and Node versions, the git commit, and the operating system are printed and saved in `reproduce_result.json`, but they are excluded from the hash, so different machines can produce the same hash. `reproduce_result.json` is gitignored.
+
+The command exits 0 when everything passes and the verifiers agree, 1 when a check fails or the verifiers disagree, and 2 when Python, Node, or pytest is missing or too old.
+
+### One command
+
+Install pytest first if needed (`python -m pip install pytest`). The tested versions are Python 3.12 and Node 20, recorded in `.python-version` and `.nvmrc`. Other supported versions should give the same summary hash, because versions are not hashed.
+
+**Linux / macOS:**
+
+```bash
+sh scripts/reproduce.sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/reproduce.ps1
+```
+
+### Expected summary hash
+
+For the commit that adds this script, based on `d117905`, the expected line is:
+
+```text
+SUMMARY_SHA256=ed4a6d740e501a3e402117dcf6786021996c4fa63e9ff0f6b423f0203338fe49
+```
+
+This hash was computed on Linux. The `reproduce` workflow runs the script on `ubuntu-latest` and `windows-latest` in the required `reproduce` job, and on `macos-latest` in a separate `reproduce-macos` job. The final `compare summary hashes` job checks the results and writes a per-platform table to the run summary, under the policy described below. Those CI results are the record of which machines were checked and whether they match; check the workflow run for this commit.
+
+The hash changes whenever the spec, any fixture, a verifier verdict, the pytest count, or the cross-check result changes. A change to the test count, including adding tests, changes it. When that happens, update the value above in the same pull request. CI does not compare against the value written here; it compares the available operating system results with each other.
+
+#### CI platform policy
+
+- **Linux and Windows are required.** The comparison fails if either result is missing, if either verification failed, or if their summary hashes differ.
+- **macOS is a separate check.** The `reproduce-macos` job has its own result. If it is cancelled, unavailable, or otherwise ends without uploading a result, the summary marks macOS as `NOT EXECUTED` and the final line says `macOS not executed`. This does not fail the comparison, so a pull request can merge when its required checks pass, but macOS verification remains outstanding. It is never counted as a pass.
+- **A macOS result that exists is still checked.** If the macOS verification failed or its summary hash differs, the comparison fails, just as it would for Linux or Windows.
+- **The summary names only the platforms that were verified.** Each platform is marked `MATCH`, `NOT EXECUTED`, `MISMATCH`, or `FAILED`. When macOS did not run and Linux and Windows match, the final line is `Cross-platform verification: ubuntu, windows (macOS not executed)`.
+- **macOS can be rerun.** Use `gh run rerun <run-id> --failed` to rerun the failed or cancelled jobs, or start the `reproduce` workflow manually with `gh workflow run reproduce.yml --ref <branch>` (a manual run uses the branch's current commit). A rerun or manual dispatch of a different commit does not verify an earlier one.
+
+Before a release or the README claims that reproduction works on macOS, a macOS reproduce run for that commit must have succeeded and produced the matching summary hash. Until then, make no macOS reproduction claim.
+
+### Line endings
+
+Fixture hashes use the raw checked-out bytes. `.gitattributes` sets `*.jsonl text eol=lf` and `*.json text eol=lf`, so a Windows checkout with `core.autocrlf=true` keeps LF. The empty fixtures stay empty, and the UTF-8 BOM fixtures keep their BOM. If a fixture does contain CRLF, the script warns and explains the fix. Without those attributes, a CRLF checkout produces a different summary hash.
+
 ## External Run (Pending)
 
 No engineer outside the project has run this verification yet. Issue #29 remains open until at least one external run is documented.
 
 ### Checklist for an External Engineer
 
-Prerequisites: Git, Python 3.11+, Node.js 18+.
+Prerequisites: Git, Python 3.11+, Node.js 18+, and pytest (`python -m pip install pytest`).
 
-**macOS / Linux (bash/zsh):**
+**Linux / macOS:**
 ```bash
 git clone https://github.com/ceejabo/TaiSeal.git
 cd TaiSeal
 git rev-parse --short HEAD
-python3 --version && node --version
-python3 -m pytest -q
-python3 clean_room/cross_check.py
+sh scripts/reproduce.sh
 ```
 
 **Windows (PowerShell):**
@@ -125,14 +180,13 @@ python3 clean_room/cross_check.py
 git clone https://github.com/ceejabo/TaiSeal.git
 Set-Location TaiSeal
 git rev-parse --short HEAD
-python --version; node --version
-python -m pytest -q
-python clean_room/cross_check.py
+powershell -ExecutionPolicy Bypass -File scripts/reproduce.ps1
 ```
 
 **Expected output:**
-- `pytest` passes (244 tests, 0 failures).
-- `clean_room/cross_check.py` prints `Checked 17 fixtures: 17 agreed, 0 mismatched.` and exits `0`.
+- The script ends with `RESULT=OK` and exits `0`.
+- It prints `SUMMARY_SHA256=ed4a6d740e501a3e402117dcf6786021996c4fa63e9ff0f6b423f0203338fe49` for the commit that added the script. If the commit is later, compare with the value in the Reproduce section of that commit, or with the CI run.
+- pytest reports 244 passed, and the cross-check reports 17 agreed and 0 mismatched.
 
 ### Report Template
 
@@ -145,5 +199,6 @@ Post your results on [issue #29](https://github.com/ceejabo/TaiSeal/issues/29) (
 - **Environment:** <OS, Python version, Node version>
 - **pytest result:** <e.g. 244 passed>
 - **cross_check.py result:** <e.g. 17 agreed, 0 mismatched, exit 0>
+- **Summary hash:** <SUMMARY_SHA256 printed by the script>
 - **Notes / findings:** <any discrepancies, spec ambiguities, or edge cases tried>
 ```

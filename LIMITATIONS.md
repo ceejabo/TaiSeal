@@ -1,0 +1,37 @@
+# TaiSeal Limitations
+
+This file lists what TaiSeal does not do, so nobody mistakes it for more than it is.
+It complements `docs/THREAT_MODEL.md`, which lists in-scope attacks and explicit non-goals.
+If a claim is not listed in the threat model or tested in `tests/`, assume TaiSeal does not make it.
+
+## Enforcement boundaries
+
+- **`os_isolated` is a claim, not enforcement.** `BoundaryAttestation` checks that the caller set `os_isolated=True`; it does not verify process, container, or MMU isolation.
+- **No in-process FFI protection.** A hostile C extension or ctypes code in the same process can alias memory and bypass freezing. Ingestion rejects buffer and ctypes objects, but real protection needs OS/process isolation.
+- **AST bounds are static.** `ast_bounds` rejects forbidden imports, calls, and path traversal in source it is shown. It does not sandbox execution or catch behaviour assembled at runtime.
+
+## Integrity and finality
+
+- **Local receipts are not external finality.** The SHA-256 receipt chain proves local consistency only. Anyone who controls the whole log can rewrite it from genesis.
+- **The independent witness is a stub.** `verify_independent_witness` always returns `False` until a signature scheme is chosen. No third-party anchoring exists yet.
+- **Replay state is in memory.** `GateEnvelope.verify` requires a `seen_receipt_hashes` set, but persisting it across restarts is the caller's job. After a restart with an empty set, previously consumed parents can be replayed (#28).
+- **Open replay/fork edge cases (#28):** deep forks, reordered parents, and truncated logs are not yet covered by dedicated tests.
+
+## Semantics and safety
+
+- **No semantic correctness.** TaiSeal checks structure, canonical encoding, bindings, and chain integrity. It does not judge whether a policy is right or an admitted action is wise.
+- **No physical safety qualification.** Passing verification is not evidence of hardware, electrical, or operational safety.
+- **No side-channel measurement.** Residual information leakage and physical coupling are not measured.
+
+## Evidence and testing
+
+- **Benchmarks are proxies.** Timings in `BENCHMARKS.md` come from single-machine microbenchmarks and vary between runs.
+- **CI is Ubuntu-only.** Tests run on `ubuntu-latest` with Python 3.12 and 3.13. Windows is exercised only by the author's local runs; macOS is not tested.
+- **Python version claims differ.** `pyproject.toml` declares `>=3.11`; the README mentions 3.14; CI runs 3.12 and 3.13. 3.11 is not tested in CI.
+- **No mutation testing yet (#27)** and **no adversarial case per error code yet (#26)**, so test strength is not measured.
+- **No independent review yet (#29).** All verification so far was done by the author.
+- **The attack demo uses a private helper.** `examples/attack_demo` imports `_make_receipt`, which is not a stable public API.
+
+## Reporting
+
+If you find a way around a documented guarantee, open an issue at https://github.com/ceejabo/TaiSeal/issues.

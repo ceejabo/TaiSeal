@@ -1,0 +1,2 @@
+﻿
+{"seq": 1, "prev_hash": "e552c1d8a4e5495876e6dd5fbecb2a6df88319af1b119e6e053acf6ca660f374", "event": "actuate", "input_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "Actuating", "ts": 1, "hash": "f942c9c0cf8239f49ba5930f9e6c63c8dd06fa88f57a56b2854741d8466dbe18", "sig": "fixture-anchor-sig"}

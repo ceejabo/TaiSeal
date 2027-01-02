@@ -135,10 +135,10 @@ powershell -ExecutionPolicy Bypass -File scripts/reproduce.ps1
 
 ### Expected summary hash
 
-For the commit that adds this script, based on `d117905`, the expected line is:
+For the current main-line suite (258 default pytest tests, including #42 fuzz regression tests), the expected line is:
 
 ```text
-SUMMARY_SHA256=ed4a6d740e501a3e402117dcf6786021996c4fa63e9ff0f6b423f0203338fe49
+SUMMARY_SHA256=1b2d089396110537d848701408d42e6319aa8356e35f233ab93aa6b05991b0ba
 ```
 
 This hash was computed on Linux. The `reproduce` workflow runs the script on `ubuntu-latest` and `windows-latest` in the required `reproduce` job, and on `macos-latest` in a separate `reproduce-macos` job. The final `compare summary hashes` job checks the results and writes a per-platform table to the run summary, under the policy described below. Those CI results are the record of which machines were checked and whether they match; check the workflow run for this commit.
@@ -185,8 +185,8 @@ powershell -ExecutionPolicy Bypass -File scripts/reproduce.ps1
 
 **Expected output:**
 - The script ends with `RESULT=OK` and exits `0`.
-- It prints `SUMMARY_SHA256=ed4a6d740e501a3e402117dcf6786021996c4fa63e9ff0f6b423f0203338fe49` for the commit that added the script. If the commit is later, compare with the value in the Reproduce section of that commit, or with the CI run.
-- pytest reports 244 passed, and the cross-check reports 17 agreed and 0 mismatched.
+- It prints `SUMMARY_SHA256=1b2d089396110537d848701408d42e6319aa8356e35f233ab93aa6b05991b0ba` for the current suite. If the commit is later, compare with the value in the Reproduce section of that commit, or with the CI run.
+- pytest reports 258 passed, and the cross-check reports 17 agreed and 0 mismatched.
 
 ### Report Template
 
@@ -197,7 +197,7 @@ Post your results on [issue #29](https://github.com/ceejabo/TaiSeal/issues/29) (
 - **Date:** <YYYY-MM-DD>
 - **Commit:** <short SHA from git rev-parse --short HEAD>
 - **Environment:** <OS, Python version, Node version>
-- **pytest result:** <e.g. 244 passed>
+- **pytest result:** <e.g. 258 passed>
 - **cross_check.py result:** <e.g. 17 agreed, 0 mismatched, exit 0>
 - **Summary hash:** <SUMMARY_SHA256 printed by the script>
 - **Notes / findings:** <any discrepancies, spec ambiguities, or edge cases tried>

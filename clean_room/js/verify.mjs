@@ -150,7 +150,11 @@ function pySplitLines(text) {
 
 function verifyChain(logPath) {
   if (!isFile(logPath)) return [false, 'MISSING_FILE: ' + logPath];
-  const rawLines = pySplitLines(readText(logPath)).map((l) => l.trim()).filter((l) => l.length > 0);
+  const text = readText(logPath);
+  if (text.length > 0 && text.charCodeAt(0) === 0xfeff) {
+    return [false, 'LINE_0_JSON_ERROR: Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)'];
+  }
+  const rawLines = pySplitLines(text).map((l) => l.trim()).filter((l) => l.length > 0);
   if (rawLines.length === 0) return [false, 'EMPTY_CHAIN: no receipts found'];
 
   let expectedSeq = 0;
@@ -193,14 +197,14 @@ function verifyChain(logPath) {
 
     const event = entry.event;
     const nextState = entry.state;
-    if (!VALID_STATES.has(nextState)) {
+    if (typeof nextState !== 'string' || !VALID_STATES.has(nextState)) {
       return [false, 'SEQ_' + seq + '_INVALID_STATE: unknown state ' + pyStrRepr(nextState)];
     }
     if (currentState === 'Abort') {
       return [false, 'SEQ_' + seq + '_POST_ABORT_EXIT: Abort is absorbing; rejected event=' +
         pyStrRepr(event) + ' -> state=' + pyStrRepr(nextState)];
     }
-    const expectedNext = VALID_TRANSITIONS.get(currentState + ':' + event);
+    const expectedNext = typeof event === 'string' ? VALID_TRANSITIONS.get(currentState + ':' + event) : undefined;
     if (expectedNext === undefined || expectedNext !== nextState) {
       return [false, 'SEQ_' + seq + '_ILLEGAL_TRANSITION: ' + currentState + ' --' + event + '--> ' + nextState + ' not allowed'];
     }
@@ -247,8 +251,12 @@ function runLogMode(logPath) {
 // ---------------- Checkpoint mode (checkpoint.py verify) ----------------
 
 function loadJsonl(path) {
+  const text = readText(path);
+  if (text.length > 0 && text.charCodeAt(0) === 0xfeff) {
+    throw new VerifyError('ERR_JSON_DECODE', path + ':1:Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)');
+  }
   const receipts = [];
-  const lines = pySplitLines(readText(path));
+  const lines = pySplitLines(text);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;

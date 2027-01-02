@@ -97,7 +97,7 @@ def verify_chain(path: Path, secret: bytes = DEFAULT_SECRET) -> tuple[bool, str]
         event = entry["event"]
         next_state = entry["state"]
 
-        if next_state not in VALID_STATES:
+        if not isinstance(next_state, str) or next_state not in VALID_STATES:
             return False, f"SEQ_{seq}_INVALID_STATE: unknown state {next_state!r}"
 
         if current_state == "Abort":
@@ -106,7 +106,7 @@ def verify_chain(path: Path, secret: bytes = DEFAULT_SECRET) -> tuple[bool, str]
                 f"SEQ_{seq}_POST_ABORT_EXIT: Abort is absorbing; rejected event={event!r} -> state={next_state!r}",
             )
 
-        expected_next = ALLOWED_TRANSITIONS.get((current_state, event))
+        expected_next = ALLOWED_TRANSITIONS.get((current_state, event)) if isinstance(event, str) else None
         if expected_next is None or expected_next != next_state:
             return (
                 False,

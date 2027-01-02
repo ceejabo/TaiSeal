@@ -10,7 +10,7 @@ This document describes TaiSeal's property-based test suite and deterministic di
 - **Dev-only dependency:** `hypothesis==6.130.5` is pinned in `[project.optional-dependencies] dev`.
 - **Reproducibility isolation:** `tests_fuzz/` is intentionally outside `testpaths = ["tests"]` in `pyproject.toml`. Default `pytest` (used by `scripts/reproduce.py` and CI) runs only `tests/` and produces identical pass counts whether or not Hypothesis is installed.
 - **Stdlib differential fuzzer:** `tests_fuzz/differential_fuzzer.py` uses only the Python standard library and runs anywhere Python 3.11+ and Node.js 18+ are available.
-- **Deterministic regression tests:** Every defect discovered during fuzzing has a stdlib-only regression test in `tests/test_fuzz_regressions.py` (always executed by default `pytest` and `scripts/reproduce.py`) and a minimized cross-verifier artifact in `tests_fuzz/corpus/`.
+- **Deterministic regression tests:** Every defect discovered during fuzzing has a minimized cross-verifier artifact in `tests_fuzz/corpus/`. The 14 stdlib-only regression tests in `tests/test_fuzz_regressions.py` (always executed by default `pytest` and `scripts/reproduce.py`) exercise the Python verifiers only. The JavaScript fixes are protected by the corpus replay in the separate fuzz job, not by the main suite. See [Regression coverage: main suite vs. fuzz suite](#regression-coverage-main-suite-vs-fuzz-suite).
 
 ## Tested Input Spaces
 
@@ -84,6 +84,30 @@ Running the initial 300-case differential fuzzing campaign (seeds `42`, `1337`, 
    - *Fix:* Added `_is_strict_int()` in `checkpoint.py` and enforced strict integer checks in `verify_continuation` and `verify_chain_slice`.
    - *Saved artifact:* `tests_fuzz/corpus/ckpt_seq_bool_true.jsonl`.
 
+## Regression coverage: main suite vs. fuzz suite
+
+The discovered defects are protected in two different places, and they are not equivalent.
+
+**Main suite (`tests/test_fuzz_regressions.py`, 14 tests).** These run in every default `pytest` run, in the pre-commit hook, in `scripts/reproduce.py`, and in every CI workflow that runs the main suite. All 14 exercise the Python verifiers (`examples/offline_verifier/verify.py` and `checkpoint.py`) only. None of them invokes `clean_room/js/verify.mjs`, and they do not require Node.js.
+
+| Tests | Count | Verifier exercised |
+| :--- | :--- | :--- |
+| `test_log_mode_rejects_non_string_state_without_crashing` | 5 | Python `verify.py` |
+| `test_log_mode_rejects_non_string_event_without_crashing` | 5 | Python `verify.py` |
+| `test_log_mode_rejects_bom_only_file_as_json_error` | 1 | Python `verify.py` |
+| `test_checkpoint_mode_rejects_bom_blank_line` | 1 | Python `checkpoint.py` |
+| `test_checkpoint_mode_rejects_boolean_seq_in_continuation` | 1 | Python `checkpoint.py` |
+| `test_checkpoint_mode_rejects_boolean_seq_inside_chain_slice` | 1 | Python `checkpoint.py` |
+
+**Fuzz suite corpus replay (`tests_fuzz/corpus/`, 5 cases).** `tests_fuzz/test_differential_fuzz.py::test_differential_fuzz_saved_corpus` and the "Replay saved failing corpus" step in `.github/workflows/fuzz.yml` run each saved case through both the Python and the JavaScript verifiers and check the expected exit code and error code. This runs only in the separate fuzz job (Ubuntu, Python 3.12, Node 20) or when `tests_fuzz/` is run explicitly. It is not part of the default `pytest` run, the pre-commit hook, `scripts/reproduce.py`, or the reproduce summary hash.
+
+The two JavaScript fixes are protected only by this corpus replay (and by the generated differential cases in the same job):
+
+- **JavaScript BOM fix** (`verifyChain` and `loadJsonl` in `clean_room/js/verify.mjs`): `log_bom_only.jsonl` and `ckpt_bom_blank_line.jsonl`.
+- **JavaScript event-type fix** (non-string `event` and `state` in `verifyChain`): `log_event_list_type_confusion.jsonl` and `log_state_dict_unhashable.jsonl`.
+
+JavaScript therefore has no equivalent permanent regression coverage in the main suite. If the fuzz job is skipped, removed, or not run, a regression in these JavaScript fixes would not be caught by `pytest`, the pre-commit hook, or `scripts/reproduce.py`. The 17 shared fixtures checked by `clean_room/cross_check.py` do not include these cases. Promoting them to shared fixtures would change fixture hashes and the expected reproduce summary hash, so it is left as a possible follow-up.
+
 ## Limitations and Known Gaps
 
 - **No coverage-guided fuzzing:** Neither Atheris/libFuzzer nor continuous long-running fuzzing is configured. Tests run with fixed bounded budgets (`max_examples=50` per Hypothesis property; `240` differential cases in CI).
@@ -91,4 +115,5 @@ Running the initial 300-case differential fuzzing campaign (seeds `42`, `1337`, 
 - **Exotic Unicode line separators:** Python `str.splitlines()` splits on control/Unicode separators (`\x0b`, `\x0c`, `\x1c`–`\x1e`, `\x85`, `\u2028`, `\u2029`), whereas Conformance Spec v1 section 2 and `verify.mjs` handle LF, CRLF, and CR. Differential fuzzing generates LF, CRLF, and CR line endings only.
 - **`ast_bounds` residual gap:** The static AST denylist is not a runtime sandbox (for example, dynamic indirection such as `sys.modules['builtins']` or runtime-constructed names can bypass static checks) and is not fuzzed for soundness here.
 - **No concurrency or crash-recovery fuzzing:** `FileReplayStore` is single-writer with no cross-process lock; multi-process race conditions, filesystem power-loss simulation, and FFI/ctypes memory aliasing are not fuzzed.
+- **JavaScript regression coverage lives only in the fuzz job:** the main-suite regression tests exercise the Python verifiers only. See [Regression coverage: main suite vs. fuzz suite](#regression-coverage-main-suite-vs-fuzz-suite).
 - **CI runner scope:** `.github/workflows/fuzz.yml` runs on `ubuntu-latest` (Python 3.12, Node 20). Cross-OS reproduction of the default suite is covered separately by `.github/workflows/reproduce.yml`.
